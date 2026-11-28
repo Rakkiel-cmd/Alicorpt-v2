@@ -476,6 +476,8 @@ public class AccesoBiometriaController {
         });
 
         app.post("/api/superadmin/degradar_rol", ctx -> {
+            // Degradar a un Super Admin requiere DOBLE CONFIRMACIÓN (como la llave): este endpoint solo crea la solicitud.
+            // Otro Super Admin debe aprobarla en Seguridad → "Solicitudes de Degradación Pendientes".
             Map<String, Object> body = ctx.bodyAsClass(Map.class);
             String admin = String.valueOf(body.getOrDefault("usuario", ""));
             String objetivo = String.valueOf(body.getOrDefault("objetivo", ""));
@@ -483,17 +485,13 @@ public class AccesoBiometriaController {
                 ctx.status(403).json(Map.of("success", false, "message", "No autorizado."));
                 return;
             }
-            try (Connection conn = DatabaseConfig.getDataSource().getConnection();
-                 PreparedStatement ps = conn.prepareStatement(
-                         "UPDATE ADMINISTRADORES SET id_rol = (SELECT id_rol FROM ROLES_SEGURIDAD WHERE codigo_rol = 'analista') WHERE UPPER(usuario) = UPPER(?)")) {
-                ps.setString(1, objetivo);
-                ps.executeUpdate();
-            } catch (SQLException e) {
-                ctx.status(500).json(Map.of("success", false, "message", "Error al actualizar rol: " + e.getMessage()));
+            String err = new pe.com.alicorp.bi.modulos.chatbot_asistente.DegradacionService(motorSeguridad)
+                    .solicitar(admin, objetivo, "Solicitada desde el directorio de colaboradores");
+            if (err != null) {
+                ctx.status(400).json(Map.of("success", false, "message", err));
                 return;
             }
-            motorSeguridad.registrarAuditoria3FN(admin, objetivo, "DEGRADACION_ROL", "Rol cambiado a analista");
-            ctx.json(Map.of("success", true, "message", "Rol cambiado a Analista."));
+            ctx.json(Map.of("success", true, "message", "Solicitud de degradación creada. Otro Super Admin debe aprobarla en Seguridad."));
         });
 
         app.post("/api/superadmin/actualizar_email", ctx -> {

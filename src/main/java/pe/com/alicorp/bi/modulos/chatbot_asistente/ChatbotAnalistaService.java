@@ -8,11 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,61 +18,71 @@ import java.util.Optional;
 import static pe.com.alicorp.bi.modulos.chatbot_asistente.MotorIntenciones.*;
 
 /**
- * Chatbot de analistas: tickets en tiempo real (pendientes / resueltos por el analista),
- * avisos periódicos con el avance y explicación de las pantallas y resultados del dashboard.
+ * Chatbot de analistas: tickets en tiempo real, avisos periódicos con el avance, anuncios del superadmin,
+ * chat con un superadmin y explicación guiada del dashboard con sus cifras reales.
  */
 public class ChatbotAnalistaService {
-
-    static final ZoneOffset ZONA_PERU = ZoneOffset.ofHours(-5);
 
     private static final String[] FRASES = {
             "Sigue con el mismo ritmo.", "Un ticket a la vez.", "Buen avance.", "Constancia y orden.",
             "Vas bien, continúa.", "Paso a paso se completa.", "Buen trabajo hasta ahora."};
     private int turnoFrase = 0;
 
-    static LocalDate hoyPeru() { return OffsetDateTime.now(ZONA_PERU).toLocalDate(); }
-    static Timestamp inicioDia(LocalDate d) { return Timestamp.from(d.atStartOfDay().toInstant(ZONA_PERU)); }
+    private final AnunciosService anuncios;
+    private final SoporteInternoService soporte;
+
+    public ChatbotAnalistaService(AnunciosService anuncios, SoporteInternoService soporte) {
+        this.anuncios = anuncios;
+        this.soporte = soporte;
+    }
 
     public static List<String> chipsIniciales() {
-        return List.of("¿Cuántos tickets pendientes hay?", "¿Cuántos he resuelto hoy?", "Mi avance de la semana",
-                "Explícame esta pantalla", "¿Qué es el R²?", "Ver tickets más antiguos");
+        return List.of("¿Cuántos tickets pendientes hay?", "Explícame esta pantalla", "Guíame por el dashboard", "Ver anuncios",
+                "Hablar con un superadmin", "¿Cuántos he resuelto hoy?", "¿Qué es el R²?");
     }
 
     // ------------------------------------------------------------------ Datos en tiempo real
-    /** Conteos actuales de tickets y avance del analista. Barato: 5 consultas COUNT. */
-    public Map<String, Object> pulso(String usuario) {
+    /** Conteos de tickets y avance del analista, más anuncios y mensajes sin leer. */
+    public Map<String, Object> pulso(String usuario, int idAdmin) {
         Map<String, Object> m = new LinkedHashMap<>();
         ServicioActividadEquipo.compartido().asegurarEsquemaAtencion();
-        LocalDate hoy = hoyPeru();
+        LocalDate hoy = Tiempo.hoyPeru();
         try (Connection c = DatabaseConfig.getDataSource().getConnection()) {
             int incPend = contar(c, "SELECT COUNT(*) FROM INCIDENCIAS_CONTACTO WHERE estado = 'pendiente'");
             int fallaPend = contar(c, "SELECT COUNT(*) FROM FALLAS_WEB_SISTEMA WHERE estado = 'pendiente'");
             int enProceso = contar(c, "SELECT COUNT(*) FROM INCIDENCIAS_CONTACTO WHERE estado = 'en_revision'")
                     + contar(c, "SELECT COUNT(*) FROM FALLAS_WEB_SISTEMA WHERE estado = 'en_revision'");
-            Integer idAdmin = idAdmin(c, usuario);
-            int hoyMios = idAdmin == null ? 0 : resueltos(c, idAdmin, inicioDia(hoy));
-            int semanaMios = idAdmin == null ? 0 : resueltos(c, idAdmin, inicioDia(hoy.minusDays(6)));
-            int totalMios = idAdmin == null ? 0 : resueltos(c, idAdmin, null);
-            int hoyEquipo = resueltos(c, null, inicioDia(hoy));
+            Integer id = idAdmin >= 0 ? idAdmin : null;
             m.put("incidencias_pendientes", incPend);
             m.put("fallas_pendientes", fallaPend);
             m.put("pendientes", incPend + fallaPend);
             m.put("en_proceso", enProceso);
-            m.put("resueltos_hoy", hoyMios);
-            m.put("resueltos_semana", semanaMios);
-            m.put("resueltos_total", totalMios);
-            m.put("resueltos_equipo_hoy", hoyEquipo);
+            m.put("resueltos_hoy", id == null ? 0 : resueltos(c, id, Tiempo.inicioDia(hoy)));
+            m.put("resueltos_semana", id == null ? 0 : resueltos(c, id, Tiempo.inicioDia(hoy.minusDays(6))));
+            m.put("resueltos_total", id == null ? 0 : resueltos(c, id, null));
+            m.put("resueltos_equipo_hoy", resueltos(c, null, Tiempo.inicioDia(hoy)));
             m.put("success", true);
         } catch (SQLException e) {
             System.err.println("[CHATBOT-ANALISTA] pulso: " + e.getMessage());
             m.put("success", false);
+            return m;
         }
+        List<Map<String, Object>> vigentes = anuncios.vigentesPara(idAdmin);
+        int noLeidos = 0;
+        Map<String, Object> primero = null;
+        for (Map<String, Object> a : vigentes) {
+            if (!Boolean.TRUE.equals(a.get("leido"))) { noLeidos++; if (primero == null) primero = a; }
+        }
+        m.put("anuncios_no_leidos", noLeidos);
+        m.put("anuncio_titulo", primero == null ? "" : primero.get("titulo"));
+        m.put("anuncio_prioridad", primero == null ? "" : primero.get("prioridad"));
+        m.put("mensajes_no_leidos", soporte.noLeidosParaAnalista(idAdmin));
         return m;
     }
 
-    /** Mensaje corto para la notificación emergente periódica (se desvanece en el navegador). */
-    public Map<String, Object> mensajePulso(String usuario) {
-        Map<String, Object> p = pulso(usuario);
+    /** Mensaje corto para la notificación emergente periódica. */
+    public Map<String, Object> mensajePulso(String usuario, int idAdmin) {
+        Map<String, Object> p = pulso(usuario, idAdmin);
         if (!Boolean.TRUE.equals(p.get("success"))) return p;
         int pend = (int) p.get("pendientes");
         int hoy = (int) p.get("resueltos_hoy");
@@ -94,46 +100,108 @@ public class ChatbotAnalistaService {
     }
 
     // ------------------------------------------------------------------ Conversación
-    public Map<String, Object> responder(String mensajeOriginal, String usuario, String vista, Map<String, String> datosPantalla) {
+    public Map<String, Object> responder(String mensajeOriginal, String usuario, int idAdmin, ContextoPantalla ctx, String tema) {
         String norm = normalizar(mensajeOriginal);
         if (norm.isEmpty()) return RespuestaChat.texto("Escribe tu pregunta o toca una de las opciones.").build();
+        boolean ia = AsistenteIAOpcional.compartido().habilitada();
 
-        // Explicaciones de conceptos / pantalla (primero: "qué es el R²" no debe confundirse con tickets)
-        Optional<String> concepto = ExplicadorDashboard.explicarConcepto(norm, datosPantalla);
-        if (concepto.isPresent()) {
-            return RespuestaChat.texto(concepto.get()).chip("Explícame esta pantalla").chip("¿Cuántos tickets pendientes hay?").build();
+        // 0) Explicación ampliada con IA (la pide el usuario con un botón)
+        if (norm.startsWith("ia ")) return explicarConIA(usuario, ctx, ia).build();
+
+        // 1) Anuncios del superadmin
+        if (tiene(norm, "anuncio*", "aviso*", "comunicado*", "novedades del equipo", "noticias del equipo")) return anuncios(idAdmin).build();
+
+        // 2) Hablar con un superadmin
+        if (tiene(norm, "hablar con", "contactar", "comunicarme", "comunicar*", "escribir al", "escribirle", "asesor", "superadmin", "super admin", "supervisor",
+                "jefe", "ayuda humana", "persona real", "chat con")) {
+            return ofrecerChat().build();
         }
-        if (tiene(norm, "explica*", "explicame esta pantalla", "que significa", "no entiendo", "que veo", "esta pantalla", "resultado*", "interpret*", "prediccion*")) {
-            return RespuestaChat.texto(ExplicadorDashboard.explicarPantalla(vista, datosPantalla))
-                    .chip("¿Qué es el R²?").chip("¿Cuántos tickets pendientes hay?").build();
-        }
-        if (tiene(norm, "mas antiguo*", "antiguos", "cuales son", "lista", "detalle", "mostrar tickets", "ver tickets")) {
-            return listarPendientes();
-        }
-        if (tiene(norm, "ticket*", "pendiente*", "resuelto*", "resolv*", "avance", "progreso", "cuanto*", "cuantos", "llevo", "queda*", "incidencia*", "falla*", "resumen")) {
-            return resumenTickets(usuario, norm);
-        }
-        if (tiene(norm, "hola", "buenas", "buenos dias", "buenas tardes", "hey")) {
-            Map<String, Object> p = pulso(usuario);
+
+        // 3) Consultas de tickets con números
+        boolean palabraTicket = tiene(norm, "ticket*", "incidencia*", "falla*", "mensajes", "queja*");
+        boolean pideNumeros = tiene(norm, "cuantos", "cuantas", "cuanto*", "pendiente*", "resuelto*", "resolv*", "avance", "progreso", "llevo", "queda*", "resumen");
+        boolean pideLista = tiene(norm, "mas antiguo*", "antiguos", "cuales son", "lista", "mostrar tickets", "ver tickets");
+        if (palabraTicket && pideLista && !AyudaDashboard.pideAyuda(norm)) return listarPendientes().build();
+        if ((palabraTicket && pideNumeros) || tiene(norm, "mi avance", "cuantos he resuelto", "cuantos llevo")) return resumenTickets(usuario, idAdmin).build();
+
+        // 4) Ayuda del dashboard (explicar pantalla, términos, recorrido, navegación)
+        Optional<RespuestaChat> ayuda = AyudaDashboard.manejar(norm, ctx, false, tema, ia);
+        if (ayuda.isPresent()) return ayuda.get().build();
+
+        // 5) Resto de consultas de tickets
+        if (palabraTicket || tiene(norm, "pendiente*", "resuelto*", "avance")) return resumenTickets(usuario, idAdmin).build();
+
+        if (norm.split(" ").length <= 4 && tiene(norm, "hola", "buenas", "buenos dias", "buenas tardes", "hey")) {
+            Map<String, Object> p = pulso(usuario, idAdmin);
             String extra = Boolean.TRUE.equals(p.get("success")) ? " Ahora mismo hay " + p.get("pendientes") + " tickets pendientes." : "";
-            return RespuestaChat.texto("Hola. Puedo darte el estado de los tickets en tiempo real y explicarte los resultados del dashboard." + extra)
-                    .chip("¿Cuántos tickets pendientes hay?").chip("Explícame esta pantalla").build();
+            return RespuestaChat.texto("Hola. Te informo de tus tickets en tiempo real, te explico cada pantalla del dashboard con tus resultados y puedo conectarte con un superadmin." + extra)
+                    .chip("¿Cuántos tickets pendientes hay?").chip("Explícame esta pantalla").chip("Guíame por el dashboard").build();
         }
-        if (tiene(norm, "gracias", "ok", "listo", "chau")) {
-            return RespuestaChat.texto("Para eso estoy.").chip("¿Cuántos tickets pendientes hay?").build();
+        if (norm.split(" ").length <= 3 && tiene(norm, "gracias", "ok", "listo", "chau", "perfecto")) {
+            return RespuestaChat.texto("Para eso estoy.").chip("Explícame esta pantalla").chip("¿Cuántos tickets pendientes hay?").build();
         }
-        Optional<String> ia = AsistenteIAOpcional.compartido().responder("analista", usuario, mensajeOriginal);
-        if (ia.isPresent()) {
-            return RespuestaChat.texto(ia.get()).origen("ia").chip("Explícame esta pantalla").chip("¿Cuántos tickets pendientes hay?").build();
+
+        // 6) IA gratuita de respaldo, con los datos de la pantalla como contexto
+        Optional<String> r = AsistenteIAOpcional.compartido().responder("analista", usuario, mensajeOriginal, ctx.comoTexto());
+        if (r.isPresent()) {
+            return RespuestaChat.texto(r.get()).origen("ia").chip("Explícame esta pantalla").chip("Guíame por el dashboard").build();
         }
-        return RespuestaChat.texto("No tengo una respuesta para eso. Puedo informarte de tickets (pendientes, resueltos, avance) y explicarte conceptos o resultados del dashboard.")
-                .chip("¿Cuántos tickets pendientes hay?").chip("Explícame esta pantalla").chip("¿Qué es el R²?").build();
+        return RespuestaChat.texto("No estoy seguro de haberte entendido. Puedo explicarte la pantalla que tienes abierta, guiarte por el dashboard, informarte de tus tickets o conectarte con un superadmin.")
+                .chip("Explícame esta pantalla").chip("Guíame por el dashboard").chip("¿Cuántos tickets pendientes hay?").chip("Hablar con un superadmin").build();
     }
 
-    private Map<String, Object> resumenTickets(String usuario, String norm) {
-        Map<String, Object> p = pulso(usuario);
+    private RespuestaChat explicarConIA(String usuario, ContextoPantalla ctx, boolean ia) {
+        Optional<GuiaDashboard.Ficha> f = GuiaDashboard.ficha(ctx.vista);
+        if (ia) {
+            String pregunta = "Explícale al analista, de forma clara y con sentido de negocio, qué significan los resultados de esta pant"
+                    + "lla (" + f.map(GuiaDashboard.Ficha::nombre).orElse("dashboard") + ") y qué debería revisar o decidir a continuación.";
+            Optional<String> r = AsistenteIAOpcional.compartido().responder("analista", usuario, pregunta, ctx.comoTexto());
+            if (r.isPresent()) return RespuestaChat.texto(r.get()).origen("ia").tema(f.map(x -> "vista:" + x.id()).orElse(""))
+                    .chip("Más detalle").chip("Guíame por el dashboard");
+        }
+        RespuestaChat base = f.map(x -> AyudaDashboard.explicarVista(x, ctx, false, false))
+                .orElse(RespuestaChat.texto("No logré identificar la pestaña abierta."));
+        return RespuestaChat.texto("La IA no está disponible en este momento (o no está configurada), así que te la explico con mi guía:\n\n" + base.build().get("texto"))
+                .tema(f.map(x -> "vista:" + x.id()).orElse("")).chip("Más detalle").chip("Guíame por el dashboard");
+    }
+
+    private RespuestaChat anuncios(int idAdmin) {
+        List<Map<String, Object>> lista = anuncios.vigentesPara(idAdmin);
+        if (lista.isEmpty()) {
+            return RespuestaChat.texto("No hay anuncios vigentes del equipo de administración.").chip("Hablar con un superadmin").chip("¿Cuántos tickets pendientes hay?");
+        }
+        StringBuilder t = new StringBuilder("**Anuncios del equipo (" + lista.size() + ")**");
+        List<Integer> ids = new ArrayList<>();
+        int n = 0;
+        for (Map<String, Object> a : lista) {
+            if (n++ >= 5) break;
+            String prio = String.valueOf(a.get("prioridad"));
+            String icono = "urgente".equals(prio) ? "🔴" : "importante".equals(prio) ? "🟠" : "📢";
+            String msg = String.valueOf(a.get("mensaje"));
+            if (msg.length() > 320) msg = msg.substring(0, 320) + "…";
+            t.append("\n\n").append(icono).append(" **").append(a.get("titulo")).append("**")
+                    .append(Boolean.TRUE.equals(a.get("leido")) ? "" : " · nuevo")
+                    .append("\n").append(msg).append("\n— ").append(a.get("autor")).append(", hace ").append(a.get("hace"));
+            ids.add((Integer) a.get("id"));
+        }
+        anuncios.marcarLeidos(idAdmin, ids);   // al mostrarlos en el chat quedan leídos
+        return RespuestaChat.texto(t.toString()).chip("Hablar con un superadmin").chip("¿Cuántos tickets pendientes hay?");
+    }
+
+    private RespuestaChat ofrecerChat() {
+        boolean enLinea = soporte.superadminEnLinea();
+        String estado = enLinea
+                ? "🟢 Hay un Super Admin en línea ahora; te responderá en cuanto vea tu mensaje."
+                : "⚪ No hay ningún Super Admin conectado en este momento. Tu mensaje queda guardado y te aviso aquí apenas respondan.";
+        return RespuestaChat.texto("Te conecto con un Super Admin. Escribe tu consulta en el chat que se abre; la conversación queda guardada.\n\n" + estado)
+                .auto("hilo", "").accion("💬 Abrir chat con un Super Admin", "hilo", "")
+                .chip("Ver anuncios").chip("Explícame esta pantalla");
+    }
+
+    private RespuestaChat resumenTickets(String usuario, int idAdmin) {
+        Map<String, Object> p = pulso(usuario, idAdmin);
         if (!Boolean.TRUE.equals(p.get("success"))) {
-            return RespuestaChat.texto("No pude consultar los tickets en este momento. Intenta de nuevo en unos segundos.").build();
+            return RespuestaChat.texto("No pude consultar los tickets en este momento. Intenta de nuevo en unos segundos.");
         }
         StringBuilder t = new StringBuilder();
         t.append("Pendientes ahora: **").append(p.get("pendientes")).append("** (")
@@ -146,53 +214,32 @@ public class ChatbotAnalistaService {
                 .append("El equipo resolvió ").append(p.get("resueltos_equipo_hoy")).append(" hoy.");
         return RespuestaChat.texto(t.toString())
                 .accion("🎫 Ir a Incidencias", "vista", "incidencias")
-                .chip("Ver tickets más antiguos").chip("Explícame esta pantalla").build();
+                .chip("Ver tickets más antiguos").chip("Explícame esta pantalla");
     }
 
-    private Map<String, Object> listarPendientes() {
+    private RespuestaChat listarPendientes() {
         List<String> filas = new ArrayList<>();
         String sql = "SELECT id_incidencia, asunto, fecha_creacion FROM INCIDENCIAS_CONTACTO WHERE estado = 'pendiente' ORDER BY fecha_creacion ASC";
-        try (Connection c = DatabaseConfig.getDataSource().getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (Connection c = DatabaseConfig.getDataSource().getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setMaxRows(5);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Timestamp f = rs.getTimestamp("fecha_creacion");
                     String asunto = rs.getString("asunto");
-                    filas.add("#" + rs.getInt("id_incidencia") + " · " + (asunto == null ? "Sin asunto" : asunto) + " · hace " + hace(f));
+                    filas.add("#" + rs.getInt("id_incidencia") + " · " + (asunto == null ? "Sin asunto" : asunto) + " · hace " + Tiempo.hace(Tiempo.utc(rs, "fecha_creacion")));
                 }
             }
         } catch (SQLException e) {
-            return RespuestaChat.texto("No pude consultar los tickets en este momento.").build();
+            return RespuestaChat.texto("No pude consultar los tickets en este momento.");
         }
-        if (filas.isEmpty()) return RespuestaChat.texto("No hay mensajes de clientes pendientes.").chip("¿Cuántos tickets pendientes hay?").build();
+        if (filas.isEmpty()) return RespuestaChat.texto("No hay mensajes de clientes pendientes.").chip("¿Cuántos tickets pendientes hay?");
         return RespuestaChat.texto("Los más antiguos sin resolver:\n" + String.join("\n", filas))
-                .accion("🎫 Ir a Incidencias", "vista", "incidencias").chip("¿Cuántos tickets pendientes hay?").build();
+                .accion("🎫 Ir a Incidencias", "vista", "incidencias").chip("¿Cuántos tickets pendientes hay?");
     }
 
     // ------------------------------------------------------------------ SQL auxiliar
-    private static String hace(Timestamp f) {
-        if (f == null) return "—";
-        Duration d = Duration.between(f.toInstant(), Instant.now());
-        long min = Math.max(0, d.toMinutes());
-        if (min < 60) return min + " min";
-        if (min < 1440) return (min / 60) + " h";
-        return (min / 1440) + " d";
-    }
-
     private static int contar(Connection c, String sql) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
             return rs.next() ? rs.getInt(1) : 0;
-        }
-    }
-
-    private static Integer idAdmin(Connection c, String usuario) throws SQLException {
-        if (usuario == null || usuario.isBlank()) return null;
-        try (PreparedStatement ps = c.prepareStatement("SELECT id_admin FROM ADMINISTRADORES WHERE UPPER(usuario) = UPPER(?)")) {
-            ps.setString(1, usuario.trim());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getInt(1) : null;
-            }
         }
     }
 

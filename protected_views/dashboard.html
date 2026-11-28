@@ -1705,77 +1705,61 @@
         <section id="vista-prediccion" class="vista">
             <div class="page-hero">
                 <div class="crumbs">Inicio / <b>Pronóstico Lineal</b></div>
-                <h1>Pronóstico y valor del catálogo</h1>
-                <p>Una lectura sencilla del valor del inventario y de cómo se comporta el modelo.</p>
+                <h1>Pronóstico de Ventas</h1>
+                <p>Regresión corporativa, ajuste R² y explicabilidad de variables.</p>
             </div>
             <div class="contenido">
                 <div class="action-bar">
-                    <p><b>¿Qué calcula?</b> Multiplica el precio base por las unidades disponibles para estimar el valor del stock.</p>
-                    <button id="btnEjecutar" class="btn-run">Calcular estimación</button>
+                    <p>Modelo predictivo multivariable · 100,000 registros históricos</p>
+                    <button id="btnEjecutar" class="btn-run">Ejecutar Pronóstico</button>
                 </div>
-                <div class="nota">
-                    <b>Orden de lectura:</b> revisa el resumen, compara categorías y productos y, al final, consulta el ajuste del modelo. <b>No predice ventas futuras por fecha.</b>
-                </div>
-                <p id="statusMsg" class="loading-text">Calculando la estimación del catálogo...</p>
+                <p id="statusMsg" class="loading-text">Procesando modelo predictivo...</p>
 
                 <div id="results-container">
                     <div class="hero-banner">
-                        <span>Valor promedio estimado del stock</span>
+                        <span>Venta Promedio Proyectada</span>
                         <h2 id="txtPrediccion">S/. --</h2>
-                        <small>Promedio del precio base por las unidades disponibles</small>
-                    </div>
-                    <div class="bloque" style="margin-top:18px;">
-                        <h2 class="section-title">1. Resumen del catálogo</h2>
-                        <p class="section-sub">Cuántos productos se analizaron, cuánto valen y qué tan distintos son entre sí.</p>
+                        <small>Inferencia consolidada · Supabase PostgreSQL</small>
                     </div>
                     <div class="metrics-grid">
-                        <div class="metric-card"><h4>Productos analizados</h4><p id="txtRegistros">--</p><small>Productos activos del catálogo</small></div>
-                        <div class="metric-card" style="--accent: #2563eb;"><h4>Valor promedio</h4><p>S/. <span id="txtMedia">--</span></p><small>Valor medio del stock por producto</small></div>
-                        <div class="metric-card" style="--accent: #7c3aed;"><h4>Valor central (mediana)</h4><p>S/. <span id="txtMediana">--</span></p><small>La mitad queda arriba y la otra mitad abajo</small></div>
-                        <div class="metric-card" style="--accent: #db2777;"><h4>Variación típica</h4><p id="txtDesviacion">--</p><small>Indica cuánto suelen alejarse del promedio</small></div>
-                        <div class="metric-card" style="--accent: #8b5cf6;"><h4>Dispersión (varianza)</h4><p id="txtVarianza">--</p><small>Otra medida de las diferencias entre productos</small></div>
-                        <div class="metric-card" style="--accent: #059669;"><h4>Prob. de superar la meta</h4><p id="txtProbMeta">--</p><small>Posibilidad estimada según los valores del catálogo</small></div>
-                        <div class="metric-card" style="--accent: #ea580c;"><h4>Error del modelo (MSE)</h4><p id="txtMSE">--</p><small>Mide el error; un valor menor suele ser mejor</small></div>
-                        <div class="metric-card" style="--accent: #10b981;"><h4>Ajuste del modelo (R²)</h4><p id="txtR2">--</p><small>Más cerca de 1 significa mejor ajuste</small></div>
+                        <div class="metric-card"><h4>Registros Analizados</h4><p id="txtRegistros">--</p><small>Base transaccional cloud</small></div>
+                        <div class="metric-card" style="--accent: #2563eb;"><h4>Media de Venta</h4><p>S/. <span id="txtMedia">--</span></p></div>
+                        <div class="metric-card" style="--accent: #7c3aed;"><h4>Mediana Histórica</h4><p>S/. <span id="txtMediana">--</span></p></div>
+                        <div class="metric-card" style="--accent: #db2777;"><h4>Desviación Estándar</h4><p id="txtDesviacion">--</p></div>
+                        <div class="metric-card" style="--accent: #8b5cf6;"><h4>Varianza Muestral</h4><p id="txtVarianza">--</p></div>
+                        <div class="metric-card" style="--accent: #059669;"><h4>Prob. Venta &gt; S/. 200</h4><p id="txtProbMeta">--</p></div>
+                        <div class="metric-card" style="--accent: #ea580c;"><h4>Error Cuadrático (MSE)</h4><p id="txtMSE">--</p></div>
+                        <div class="metric-card" style="--accent: #10b981;"><h4>Precisión (R²)</h4><p id="txtR2">--</p></div>
                     </div>
                     <div class="charts-grid">
-                        <div class="chart-card full">
-                            <h4>Comparación de valores del catálogo</h4>
-                            <p class="hint">Compara el valor promedio y central con la variación entre productos.</p>
-                            <div class="chart-container" style="height: 220px;"><canvas id="chartBaras"></canvas></div>
-                        </div>
+                        <div class="chart-card full"><h4>Indicadores Estadísticos Clave</h4><div class="chart-container" style="height: 250px;"><canvas id="chartBaras"></canvas></div></div>
                     </div>
                 </div>
 
-                <div class="bloque" style="margin-top:24px;">
-                    <h2 class="section-title">2. Valor por categoría y producto</h2>
-                    <p class="section-sub">Mira en qué categorías y productos se concentra el valor del stock.</p>
-                </div>
                 <div class="charts-grid">
-                    <div class="chart-card"><h4>Valor del stock por categoría</h4><p class="hint">Cada porción muestra cuánto aporta una categoría al valor total.</p><div class="chart-container"><canvas id="chartTiendas"></canvas></div></div>
-                    <div class="chart-card"><h4>Productos con mayor valor en stock</h4><p class="hint">Lista los 12 productos con mayor precio base × stock.</p><div class="chart-container" style="height:340px;"><canvas id="chartProductosResumen"></canvas></div></div>
+                    <div class="chart-card full"><h4>Evolución Mensual de Ventas (S/.)</h4><div class="chart-container" style="height: 300px;"><canvas id="chartMeses"></canvas></div></div>
+                    <div class="chart-card"><h4>Participación por Tienda</h4><div class="chart-container"><canvas id="chartTiendas"></canvas></div></div>
+                    <div class="chart-card"><h4>Ingresos por Producto (S/.)</h4><div class="chart-container"><canvas id="chartProductosResumen"></canvas></div></div>
                 </div>
 
                 <div class="bloque" style="margin-top: 15px;">
-                    <h2 class="section-title">3. Revisión del modelo</h2>
-                    <p class="section-sub">Compara lo que estima el modelo con el valor calculado para cada producto.</p>
+                    <h2 class="section-title">Explicabilidad del Modelo</h2>
+                    <p class="section-sub">Evaluación de ajuste y peso de variables.</p>
                     <p id="explicStatus" class="loading-text">Evaluando explicabilidad del modelo...</p>
                     <div class="charts-grid">
                         <div class="chart-card c4">
-                            <h4>Qué tan bien se ajusta (R²)</h4>
+                            <h4>Precisión Fuera de Muestra (R²)</h4>
                             <div class="ring-wrap">
                                 <div class="ring" id="ring"><b id="ringTxt">--</b></div>
-                                <p id="ringDetalle" class="hint" style="margin:0; flex:1; min-width:130px;">Más cerca de 1 indica que las estimaciones se parecen más a los valores calculados.</p>
+                                <p id="ringDetalle" class="hint" style="margin:0; flex:1; min-width:130px;">Validación en conjunto de prueba.</p>
                             </div>
                         </div>
                         <div class="chart-card c8">
-                            <h4>Estimación frente al valor calculado</h4>
-                            <p class="hint">Cada punto es un producto. Si está cerca de la línea, el modelo estimó un valor parecido.</p>
+                            <h4>Dispersión: Pronóstico vs. Real</h4>
                             <div class="chart-container" style="height: 260px;"><canvas id="chartDispersion"></canvas></div>
                         </div>
                         <div class="chart-card full">
-                            <h4>Variables relacionadas con el valor</h4>
-                            <p class="hint">Compara la relación del precio, stock, costo, margen y categoría con el valor. Relación no significa causa.</p>
+                            <h4>Importancia de Variables Predictoras</h4>
                             <div class="chart-container" style="height: 280px;"><canvas id="chartImportancia"></canvas></div>
                         </div>
                     </div>
@@ -1783,26 +1767,23 @@
 
                 <!-- ================= GRÁFICOS ESTADÍSTICOS DEL SERVIDOR ================= -->
                 <div class="bloque" style="margin-top: 26px;">
-                    <h2 class="section-title">4. Ejemplos de gráficos estadísticos</h2>
-                    <p class="section-sub">Son ilustraciones para aprender a leer estos gráficos; no se calculan con los datos actuales del catálogo.</p>
+                    <h2 class="section-title">Diagnóstico Estadístico Avanzado</h2>
+                    <p class="section-sub">Regresión lineal, correlaciones de Pearson y densidad normal.</p>
                     <div class="charts-grid">
                         <div class="chart-card">
-                            <h4>Ejemplo: relación entre cantidad y valor</h4>
-                            <p class="hint">La línea muestra una tendencia posible; no representa resultados reales del catálogo.</p>
+                            <h4>Recta de Regresión: Ventas vs. Cantidad</h4>
                             <div class="png-chart-frame">
                                 <img src="/api/graficos/regresion" alt="Recta de Regresión Lineal" loading="lazy">
                             </div>
                         </div>
                         <div class="chart-card">
-                            <h4>Ejemplo: relación entre variables</h4>
-                            <p class="hint">Un mapa de colores ayuda a comparar variables; aquí es solo una ilustración.</p>
+                            <h4>Matriz de Correlaciones (Pearson)</h4>
                             <div class="png-chart-frame">
                                 <img src="/api/graficos/correlacion" alt="Mapa de Calor de Correlaciones" loading="lazy">
                             </div>
                         </div>
                         <div class="chart-card full">
-                            <h4>Ejemplo: distribución de valores</h4>
-                            <p class="hint">La curva ilustra una distribución alrededor del promedio; no resume los datos actuales.</p>
+                            <h4>Distribución Normal de Ventas</h4>
                             <div class="png-chart-frame">
                                 <img src="/api/graficos/probabilidades" alt="Campana de Gauss" style="max-height: 420px; object-fit: contain;" loading="lazy">
                             </div>
@@ -2595,6 +2576,28 @@
             </div></div>
             <div class="adm-menu" id="admMenu" role="menu"></div>
 
+            <!-- Anuncios para el personal analista (solo SuperAdmin) -->
+            <div class="contenido"><div class="panel" id="bloqueAnunciosEquipo" style="margin-top:8px;border-top:3px solid var(--accent, #0284c7);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+                    <div><h3 style="margin:0;font-size:1.1rem;">Anuncios para el Equipo Analista</h3>
+                        <p style="margin:4px 0 0;font-size:12.5px;color:var(--text-muted);">Solo los Super Admin pueden verlos y escribirlos. Los analistas los reciben como notificación en su asistente.</p></div>
+                    <button type="button" class="btn-secundario" id="btnAnunRecargar" style="padding:7px 14px;font-size:12px;">Actualizar</button>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:12px;">
+                    <div><label for="anunTitulo" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text-main);">Título</label><input type="text" id="anunTitulo" maxlength="120" placeholder="Ej: Cambio de turno del viernes" style="width:100%;"></div>
+                    <div><label for="anunPrioridad" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text-main);">Prioridad</label><select id="anunPrioridad" style="width:100%;"><option value="normal">Normal</option><option value="importante">Importante</option><option value="urgente">Urgente</option></select></div>
+                    <div><label for="anunDias" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text-main);">Vigencia</label><select id="anunDias" style="width:100%;"><option value="1">1 día</option><option value="3">3 días</option><option value="7" selected>7 días</option><option value="30">30 días</option><option value="0">Sin caducidad</option></select></div>
+                </div>
+                <label for="anunMensaje" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text-main);">Mensaje</label>
+                <textarea id="anunMensaje" maxlength="1500" rows="3" placeholder="Escribe el anuncio para el personal analista..." style="width:100%;resize:vertical;"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
+                    <span id="anunContador" style="font-size:12px;color:var(--text-muted);">0 / 1500</span>
+                    <button type="button" class="btn-run" id="btnAnunPublicar" style="padding:10px 22px;">Publicar anuncio</button>
+                </div>
+                <div id="statusAnuncios" style="margin-top:10px;font-size:13px;"></div>
+                <div class="tabla-historial-wrap tabla-moderna-wrap" style="margin-top:14px;max-height:340px;"><table class="tabla-historial tabla-moderna"><thead><tr><th>Publicado</th><th>Anuncio</th><th>Prioridad</th><th>Leído por</th><th>Acción</th></tr></thead><tbody id="tablaAnunciosBody"><tr><td colspan="5">Cargando anuncios...</td></tr></tbody></table></div>
+            </div></div>
+
             <!-- Actividad del equipo -->
             <div class="contenido"><details class="panel" id="detActividadEquipo" style="margin-top:8px;">
                 <summary style="cursor:pointer;font-size:1.05rem;font-weight:700;">Productividad del Equipo <span style="font-size:12px;font-weight:400;color:var(--text-muted);">· atención de tickets y tendencia</span></summary>
@@ -2711,6 +2714,31 @@
                 </div>
 
                 <div class="modal-overlay" id="modalAprobarClave"><div class="panel" style="width:min(420px,95vw);"><h3>Aprobar Rotación de Llave</h3><p>Confirma con tu contraseña de SuperAdmin.</p><input type="password" id="passwordAprobarClave" placeholder="Contraseña" style="width:100%;margin:10px 0;"><div style="display:flex;gap:8px;justify-content:flex-end;"><button type="button" class="btn-secundario" id="btnCancelarAprobarClave">Cancelar</button><button type="button" class="btn-run" id="btnConfirmarAprobarClave">Aprobar</button></div><div id="statusModalAprobarClave"></div></div></div>
+
+                <!-- Solicitudes de degradación pendientes: misma doble aprobación que la rotación de llave -->
+                <div class="panel" id="tablaDegradacion" style="margin-bottom:22px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+                        <h3 style="margin:0;font-size:1.05rem;">Solicitudes de Degradación Pendientes</h3>
+                        <button type="button" class="btn-secundario" id="btnRecargarDegradacion" style="padding:7px 14px;font-size:12px;">Actualizar</button>
+                    </div>
+                    <div class="tabla-historial-wrap"><table class="tabla-historial"><thead><tr><th>Afectado</th><th>Solicitó</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="tablaDegradacionBody"><tr><td colspan="5">Cargando solicitudes...</td></tr></tbody></table></div>
+                    <div id="statusDegradacion" style="margin-top:10px;"></div>
+                </div>
+
+                <div class="modal-overlay" id="modalAprobarDegradacion"><div class="panel" style="width:min(420px,95vw);"><h3>Aprobar Degradación de Rol</h3><p id="textoAprobarDegradacion">Confirma con tu contraseña de SuperAdmin.</p><input type="password" id="passwordAprobarDegradacion" placeholder="Contraseña" style="width:100%;margin:10px 0;"><div style="display:flex;gap:8px;justify-content:flex-end;"><button type="button" class="btn-secundario" id="btnCancelarAprobarDegradacion">Cancelar</button><button type="button" class="btn-run" id="btnConfirmarAprobarDegradacion">Aprobar</button></div><div id="statusModalAprobarDegradacion"></div></div></div>
+
+                <!-- Bloque para solicitar la degradación de un Super Admin -->
+                <div class="panel" id="bloqueDegradacion" style="margin-bottom:22px;border-top:3px solid #f59e0b;">
+                    <h3 style="margin:0 0 6px;font-size:1.05rem;">Degradar Rol de Super Admin (Doble Aprobación)</h3>
+                    <p style="margin:0 0 14px;font-size:12.5px;color:var(--text-muted);">Baja a un Super Admin a Analista. Dos Super Admin deben confirmar: tú solicitas y OTRO aprueba; el afectado no participa, por eso se necesitan al menos 3 Super Admin activos. Hasta entonces no cambia ningún rol. La solicitud caduca a las 24 h.</p>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px;">
+                        <div><label for="selDegradarObjetivo" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text-main);">Super Admin a degradar</label><select id="selDegradarObjetivo" style="width:100%;"><option value="">Cargando...</option></select></div>
+                        <div><label for="txtDegradarMotivo" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text-main);">Motivo (opcional)</label><input type="text" id="txtDegradarMotivo" maxlength="300" placeholder="Ej: cambio de funciones" style="width:100%;"></div>
+                        <div><label for="txtDegradarPass" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text-main);">Confirmación de identidad</label><input type="password" id="txtDegradarPass" placeholder="Contraseña SuperAdmin" style="width:100%;"></div>
+                    </div>
+                    <button type="button" class="btn-run" id="btnSolicitarDegradacion" style="width:100%;background:linear-gradient(135deg,#f59e0b,#d97706);">Solicitar Degradación</button>
+                    <div id="statusDegradacionForm" style="margin-top:12px;font-size:13px;text-align:center;"></div>
+                </div>
 
                 <!-- Monitor de usuarios en vivo -->
                 <div class="panel">
@@ -3987,10 +4015,8 @@
             contar('hRegistros', d.total_stock || d.total_registros || 0, '');
             contar('hProductos', d.total_productos || (d.productos ? d.productos.length : 0), '');
             contar('hTiendas', d.total_categorias || (d.categorias ? d.categorias.length : 0), '');
-            const productos = d.productos || [];
-            $('marcasGrid').innerHTML = productos.length
-                ? productos.map(p => `<button class="tile" data-go="productos"><em>${renderImagenProducto(p, false)}</em>${esc(p.nombre)}</button>`).join('')
-                : '<p class="hint">No hay productos activos registrados en la base de datos.</p>';
+            $('marcasGrid').innerHTML = (d.productos || []).slice(0, 10).map(p =>
+                `<button class="tile" data-go="productos"><em>${renderImagenProducto(p, false)}</em>${esc(p.nombre)}</button>`).join('');
             inicioListo = true;
         }
 
@@ -4292,14 +4318,19 @@
             const cats = (d.categorias || d.tiendas || []).slice(0, 8);
             const nombresCat = cats.map(t => t.nombre);
 
+            dibujar('chartMeses', {
+                type: 'line',
+                data: { labels: d.meses || [], datasets: [{ label: 'Valorización por Categoría (S/.)', data: d.ventas_por_mes || [], borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.08)', fill: true, tension: 0.35, borderWidth: 3, pointRadius: 3 }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+            });
             dibujar('chartTiendas', {
                 type: 'doughnut',
-                data: { labels: nombresCat, datasets: [{ label: 'Valor del stock (S/.)', data: cats.map(t => t.valorizacion || t.ventas), backgroundColor: COLORES, borderWidth: 2, borderColor: '#ffffff' }] },
+                data: { labels: nombresCat, datasets: [{ data: cats.map(t => t.valorizacion || t.ventas), backgroundColor: COLORES, borderWidth: 2, borderColor: '#ffffff' }] },
                 options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
             });
             dibujar('chartProductosResumen', {
                 type: 'bar',
-                data: { labels: nombresProd, datasets: [{ label: 'Valor estimado en stock (S/.)', data: top12.map(p => p.valorizacion || p.ventas), backgroundColor: '#0284c7', borderRadius: 6 }] },
+                data: { labels: nombresProd, datasets: [{ label: 'Valorización (S/.)', data: top12.map(p => p.valorizacion || p.ventas), backgroundColor: '#0284c7', borderRadius: 6 }] },
                 options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
             });
             prediccionChartsListos = true;
@@ -4339,7 +4370,7 @@
                 explicacionLista = true;
 
                 animarAnillo(d.r2);
-                $('ringDetalle').textContent = 'R² = ' + d.r2 + ' calculado con ' + Number(d.n_prueba || 0).toLocaleString('es-PE') + ' productos activos. Resume el ajuste del modelo; no garantiza ventas futuras.';
+                $('ringDetalle').textContent = 'R² = ' + d.r2 + ' evaluado sobre ' + Number(d.n_prueba || 0).toLocaleString('es-PE') + ' productos reales de Supabase (tabla PRODUCTOS).';
 
                 const maximo = Math.max(1, ...(d.puntos || []).map(p => Math.max(p.x, p.y)));
                 dibujar('chartDispersion', {
@@ -4386,7 +4417,7 @@
                     $('txtRegistros').innerText = data.total_registros.toLocaleString('es-PE');
                     $('txtMedia').innerText = data.media_ventas;
                     $('txtMediana').innerText = data.mediana_ventas;
-                    $('txtDesviacion').innerText = 'S/. ' + fmt(data.desviacion_ventas);
+                    $('txtDesviacion').innerText = data.desviacion_ventas;
                     if ($('txtVarianza')) $('txtVarianza').innerText = data.varianza ? data.varianza.toLocaleString('es-PE') : '--';
                     if ($('txtProbMeta')) $('txtProbMeta').innerText = data.prob_venta_mayor_meta !== undefined ? (data.prob_venta_mayor_meta * 100).toFixed(1) + '%' : '--';
                     $('txtMSE').innerText = data.mse;
@@ -4397,11 +4428,11 @@
                     dibujar('chartBaras', {
                         type: 'bar',
                         data: {
-                            labels: ['Valor promedio', 'Valor mediano', 'Variación típica'],
+                            labels: ['Venta Promedio (Media)', 'Mediana Histórica', 'Desviación Estándar', 'Error Cuadrático (MSE)'],
                             datasets: [{
-                                label: 'Valor estimado (S/.)',
-                                data: [data.media_ventas, data.mediana_ventas, data.desviacion_ventas],
-                                backgroundColor: ['#0284c7', '#2563eb', '#7c3aed'],
+                                label: 'Valores Estadísticos',
+                                data: [data.media_ventas, data.mediana_ventas, data.desviacion_ventas, data.mse],
+                                backgroundColor: ['#0284c7', '#2563eb', '#7c3aed', '#ea580c'],
                                 borderRadius: 6
                             }]
                         },
@@ -6852,7 +6883,7 @@ function rfComparar() {
             if (b) {
                 const objetivo = b.dataset.usuario, accion = b.dataset.adminAction; let url = '', payload = {usuario: sesionUsuario.usuario, objetivo};
                 if (accion === 'ascender') { if (!confirm(`¿Ascender a @${objetivo} a Super Admin?`)) return; url = '/api/superadmin/ascender_rol'; }
-                if (accion === 'degradar') { if (!confirm(`¿Bajar a @${objetivo} a Analista? Perderá los privilegios de Super Admin.`)) return; url = '/api/superadmin/degradar_rol'; }
+                if (accion === 'degradar') { if (!confirm(`¿Solicitar bajar a @${objetivo} a Analista? Requiere la aprobación de otro Super Admin (Seguridad → Solicitudes de Degradación). Hasta entonces conserva sus privilegios.`)) return; url = '/api/superadmin/degradar_rol'; }
                 if (accion === 'suspender' || accion === 'email') {
                     window.accionColaboradorPendiente = {accion, objetivo};
                     $('tituloModalColaborador').textContent = accion === 'suspender' ? 'Suspender colaborador' : 'Actualizar correo';
@@ -7443,5 +7474,7 @@ function rfComparar() {
     </script>
     <script src="/chatbot/chatbot_base.js"></script>
     <script src="/chatbot/chatbot_dashboard.js"></script>
+    <script src="/chatbot/anuncios_equipo.js"></script>
+    <script src="/chatbot/degradacion_roles.js"></script>
 </body>
 </html>

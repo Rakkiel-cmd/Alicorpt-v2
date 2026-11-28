@@ -24,3 +24,30 @@
 - El historial de "resueltos por analista" cuenta desde que existe `HISTORIAL_ATENCION`.
 - El chatbot de admin nunca muestra claves, vectores biométricos ni contraseñas.
 - Quejas/sugerencias: enlazan a `/contacto_soporte/contacto.html?tipo=queja|sugerencia|duda` (el formulario prellena el asunto).
+
+
+---
+## Versión 2 — guía del dashboard, anuncios, chat con superadmin y degradación con doble aprobación
+
+### Chatbots de analista y superadmin
+- **Guía del dashboard** (`GuiaDashboard`, `AyudaDashboard`, `ExplicadorDashboard`): una ficha por pestaña (para qué sirve, qué mirar, cómo leerla, siguiente paso) compartida por ambos chatbots. «Explícame esta pantalla» lee las **cifras, gráficos y tablas** visibles y las interpreta (R², MSE, silueta, dispersión, ticket promedio…). Nunca inventa valores.
+- **Recorrido guiado** («Guíame por el dashboard»): botones Siguiente/Anterior que cambian de pestaña solos.
+- **Entiende mejor**: sinónimos, errores de tipeo («prediccon»), seguimientos («más detalle», «un ejemplo») y navegación («llévame a segmentación»).
+- **IA gratuita opcional** (`CHATBOT_IA_API_KEY` en `.env`): explica con los datos de la pantalla como contexto y responde preguntas libres; reglas como respaldo.
+
+### Anuncios para el equipo analista
+- Bloque **Anuncios para el Equipo Analista** en *Administración y Gestión de Equipo* (solo superadmin): título, prioridad (normal/importante/urgente), vigencia y mensaje; lista con «leído por X de Y» y botón Retirar.
+- Cada analista recibe un aviso emergente + insignia en su asistente; «Ver anuncios» los lee y los marca como leídos.
+- Tablas: `ANUNCIOS_PERSONAL`, `ANUNCIOS_LECTURAS`. Auditoría: `ANUNCIO_PUBLICADO`, `ANUNCIO_RETIRADO`.
+
+### Chat analista ↔ superadmin (dentro del chatbot)
+- Analista: botón «Hablar con un superadmin» (muestra si hay alguno en línea). Superadmin: «Mensajes de analistas» abre la conversación con cada analista; ambos reciben aviso emergente y la conversación queda guardada (`MENSAJES_INTERNOS`). Sincroniza por consulta periódica (sin WebSockets).
+
+### Degradar a un Super Admin con doble aprobación
+- Igual que la llave: un superadmin **solicita** (bloque «Degradar Rol de Super Admin» en *Seguridad*) y **otro distinto aprueba o rechaza** con su contraseña en «Solicitudes de Degradación Pendientes» (debajo de las de la llave).
+- El botón «Degradar» del directorio ahora solo crea la solicitud. Reglas: **dos superadmin confirman y el degradado es un tercero** (ni quien solicita ni quien aprueba/rechaza puede ser el afectado), por lo que se necesitan al menos 3 superadmin activos; la solicitud caduca a las 24 h.
+- Tabla `SOLICITUDES_DEGRADACION`. Auditoría: `SOLICITUD_DEGRADACION`, `DEGRADACION_ROL`, `RECHAZO_DEGRADACION`.
+
+### Archivos nuevos
+`chatbot_asistente/`: `GuiaDashboard`, `AyudaDashboard`, `ContextoPantalla`, `Num`, `Tiempo`, `EsquemaComunicacion`, `UsuarioChat`, `AnunciosService`, `DegradacionService`, `SoporteInternoService`, `EquipoComunicacionController`.
+`frontend_corporativo/chatbot/`: `anuncios_equipo.js`, `degradacion_roles.js`.

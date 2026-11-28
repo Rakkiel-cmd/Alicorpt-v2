@@ -158,3 +158,14 @@ html.dark-mode .ach-analista, body.dark-mode .ach-analista, [data-theme="dark"] 
   .ach-cliente .ach-lanz-txt { display: none; } .ach-cliente .ach-lanzador { padding: 0 11px; height: 54px; }
 }
 @media (prefers-reduced-motion: reduce) { .ach *, .ach-toast { animation: none !important; transition: none !important; } }
+
+/* ---------- Ajustes v2: conversación con personas, contenedores ocultos y notificaciones del Centro de mando ---------- */
+.ach-msgs[hidden], .ach-chips[hidden] { display: none !important; }
+.ach-conv { background: var(--ach-bg); }
+.ach.ach-en-conv .ach-form input { border-color: var(--ach-accent); }
+.ach-msg.bot .ach-burbuja em { color: var(--ach-muted); font-style: italic; }
+.ach-toasts.ach-admin .ach-toast { border-left-color: #22d3ee; }
+.ach-toast.urgente { border-left-color: #ef4444; }
+.ach-toast.urgente .ach-t-ico { background: #fee2e2; color: #b91c1c; }
+.ach-burbuja { white-space: normal; }
+.ach-msg { max-width: 94%; }

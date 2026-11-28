@@ -1,7 +1,6 @@
 package pe.com.alicorp.bi.modulos.chatbot_asistente;
 
 import io.javalin.Javalin;
-import io.javalin.http.Context;
 import pe.com.alicorp.bi.modulos.acceso_biometria.ServicioSeguridadRelacional;
 import pe.com.alicorp.bi.modulos.tienda_buscador_ia.ServicioBuscadorIA;
 
@@ -9,30 +8,32 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Endpoints REST de los tres chatbots (no son agentes: solo responden y consultan, no ejecutan acciones).
+ * Endpoints REST de los tres chatbots (no son agentes: responden y consultan, no ejecutan acciones).
  *   POST /api/chatbot/cliente           → público (tienda y portal)
  *   POST /api/chatbot/contexto          → rol del usuario logueado (decide qué chatbot se muestra en el dashboard)
  *   POST /api/chatbot/analista          → analistas y superadmins activos
- *   GET  /api/chatbot/analista/pulso    → conteos y mensaje periódico para la notificación emergente
+ *   GET  /api/chatbot/analista/pulso    → conteos, anuncios y mensajes sin leer para las notificaciones emergentes
  *   POST /api/chatbot/admin             → solo superadmin activo
+ *   GET  /api/chatbot/admin/pulso       → mensajes de analistas y aprobaciones pendientes (solo superadmin)
  * El usuario se toma de la sesión del servidor y, si no hay, del campo "usuario" (mismo criterio que el resto del proyecto).
  */
 public final class ChatbotController {
 
     private ChatbotController() {}
 
-    public static void registrar(Javalin app, ServicioBuscadorIA buscador, ServicioSeguridadRelacional seguridad) {
+    public static void registrar(Javalin app, ServicioBuscadorIA buscador, ServicioSeguridadRelacional seguridad,
+                                 AnunciosService anuncios, DegradacionService degradacion, SoporteInternoService soporte) {
         ChatbotClienteService cliente = new ChatbotClienteService(buscador);
-        ChatbotAnalistaService analista = new ChatbotAnalistaService();
-        ChatbotAdminService admin = new ChatbotAdminService();
+        ChatbotAnalistaService analista = new ChatbotAnalistaService(anuncios, soporte);
+        ChatbotAdminService admin = new ChatbotAdminService(anuncios, degradacion, soporte);
 
         app.post("/api/chatbot/cliente", ctx -> {
-            Map<String, Object> body = cuerpo(ctx);
-            ctx.json(cliente.responder(texto(body, "mensaje"), ctx.ip()));
+            Map<String, Object> body = UsuarioChat.cuerpo(ctx);
+            ctx.json(cliente.responder(UsuarioChat.texto(body, "mensaje", 400), ctx.ip()));
         });
 
         app.post("/api/chatbot/contexto", ctx -> {
-            Map<String, Object> perfil = perfilActivo(ctx, seguridad, cuerpo(ctx).get("usuario"));
+            Map<String, Object> perfil = UsuarioChat.perfilActivo(ctx, seguridad, UsuarioChat.cuerpo(ctx).get("usuario"));
             if (perfil == null) {
                 ctx.status(401).json(Map.of("success", false, "message", "Sin sesión activa."));
                 return;
@@ -41,7 +42,7 @@ public final class ChatbotController {
             r.put("success", true);
             r.put("usuario", perfil.get("usuario"));
             r.put("nombre", perfil.get("nombre_completo"));
-            r.put("rol", esSuperadmin(perfil) ? "admin" : "analista");
+            r.put("rol", UsuarioChat.esSuper(perfil) ? "admin" : "analista");
             r.put("ia_habilitada", AsistenteIAOpcional.compartido().habilitada());
             r.put("chips_analista", ChatbotAnalistaService.chipsIniciales());
             r.put("chips_admin", ChatbotAdminService.chipsIniciales());
@@ -49,74 +50,35 @@ public final class ChatbotController {
         });
 
         app.post("/api/chatbot/analista", ctx -> {
-            Map<String, Object> body = cuerpo(ctx);
-            Map<String, Object> perfil = perfilActivo(ctx, seguridad, body.get("usuario"));
+            Map<String, Object> body = UsuarioChat.cuerpo(ctx);
+            Map<String, Object> perfil = UsuarioChat.perfilActivo(ctx, seguridad, body.get("usuario"));
             if (perfil == null) { sinAcceso(ctx); return; }
-            ctx.json(analista.responder(texto(body, "mensaje"), String.valueOf(perfil.get("usuario")),
-                    texto(body, "vista"), datos(body.get("datos"))));
+            ctx.json(analista.responder(UsuarioChat.texto(body, "mensaje", 400), String.valueOf(perfil.get("usuario")),
+                    UsuarioChat.idAdmin(perfil), ContextoPantalla.desde(body), UsuarioChat.texto(body, "tema", 60)));
         });
 
         app.get("/api/chatbot/analista/pulso", ctx -> {
-            Map<String, Object> perfil = perfilActivo(ctx, seguridad, ctx.queryParam("usuario"));
+            Map<String, Object> perfil = UsuarioChat.perfilActivo(ctx, seguridad, ctx.queryParam("usuario"));
             if (perfil == null) { sinAcceso(ctx); return; }
-            ctx.json(analista.mensajePulso(String.valueOf(perfil.get("usuario"))));
+            ctx.json(analista.mensajePulso(String.valueOf(perfil.get("usuario")), UsuarioChat.idAdmin(perfil)));
         });
 
         app.post("/api/chatbot/admin", ctx -> {
-            Map<String, Object> body = cuerpo(ctx);
-            Map<String, Object> perfil = perfilActivo(ctx, seguridad, body.get("usuario"));
-            if (perfil == null || !esSuperadmin(perfil)) { sinAcceso(ctx); return; }
-            ctx.json(admin.responder(texto(body, "mensaje"), String.valueOf(perfil.get("usuario"))));
+            Map<String, Object> body = UsuarioChat.cuerpo(ctx);
+            Map<String, Object> perfil = UsuarioChat.perfilActivo(ctx, seguridad, body.get("usuario"));
+            if (!UsuarioChat.esSuper(perfil)) { sinAcceso(ctx); return; }
+            ctx.json(admin.responder(UsuarioChat.texto(body, "mensaje", 400), String.valueOf(perfil.get("usuario")),
+                    ContextoPantalla.desde(body), UsuarioChat.texto(body, "tema", 60)));
+        });
+
+        app.get("/api/chatbot/admin/pulso", ctx -> {
+            Map<String, Object> perfil = UsuarioChat.perfilActivo(ctx, seguridad, ctx.queryParam("usuario"));
+            if (!UsuarioChat.esSuper(perfil)) { sinAcceso(ctx); return; }
+            ctx.json(admin.pulso(String.valueOf(perfil.get("usuario"))));
         });
     }
 
-    // ------------------------------------------------------------------ Utilidades
-    private static Map<String, Object> perfilActivo(Context ctx, ServicioSeguridadRelacional seguridad, Object usuarioSolicitado) {
-        Object deSesion = ctx.req().getSession(false) != null ? ctx.req().getSession(false).getAttribute("usuario") : null;
-        String usuario = deSesion != null ? String.valueOf(deSesion)
-                : (usuarioSolicitado != null ? String.valueOf(usuarioSolicitado).trim() : "");
-        if (usuario.isBlank()) return null;
-        Map<String, Object> perfil = seguridad.obtenerPerfilUsuario3FN(usuario);
-        if (perfil == null || !"activo".equalsIgnoreCase(String.valueOf(perfil.get("estado")))) return null;
-        return perfil;
-    }
-
-    /** El perfil trae el código de rol ("superadmin" | "analista") en la clave "rol". */
-    private static boolean esSuperadmin(Map<String, Object> perfil) {
-        return perfil != null && "superadmin".equalsIgnoreCase(String.valueOf(perfil.get("rol")));
-    }
-
-    private static void sinAcceso(Context ctx) {
+    private static void sinAcceso(io.javalin.http.Context ctx) {
         ctx.status(403).json(Map.of("success", false, "message", "No tienes acceso a este asistente."));
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> cuerpo(Context ctx) {
-        try {
-            Map<String, Object> m = ctx.bodyAsClass(Map.class);
-            return m != null ? m : Map.of();
-        } catch (RuntimeException e) {
-            return Map.of();
-        }
-    }
-
-    private static String texto(Map<String, Object> body, String clave) {
-        Object v = body.get(clave);
-        String s = v == null ? "" : String.valueOf(v).trim();
-        return s.length() > 400 ? s.substring(0, 400) : s;
-    }
-
-    /** Cifras visibles en la pantalla del analista (etiqueta → valor), recortadas por seguridad. */
-    private static Map<String, String> datos(Object crudo) {
-        Map<String, String> r = new LinkedHashMap<>();
-        if (crudo instanceof Map<?, ?> m) {
-            for (Map.Entry<?, ?> e : m.entrySet()) {
-                if (r.size() >= 30) break;
-                String k = String.valueOf(e.getKey());
-                String v = String.valueOf(e.getValue());
-                r.put(k.length() > 60 ? k.substring(0, 60) : k, v.length() > 60 ? v.substring(0, 60) : v);
-            }
-        }
-        return r;
     }
 }

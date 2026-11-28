@@ -49,6 +49,42 @@ public final class MotorIntenciones {
         return false;
     }
 
+    /** Distancia de edición limitada (devuelve max+1 si supera el máximo). */
+    static int distancia(String a, String b, int max) {
+        if (Math.abs(a.length() - b.length()) > max) return max + 1;
+        int[] prev = new int[b.length() + 1], cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            int minFila = cur[0];
+            for (int j = 1; j <= b.length(); j++) {
+                int costo = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + costo);
+                minFila = Math.min(minFila, cur[j]);
+            }
+            if (minFila > max) return max + 1;
+            int[] t = prev; prev = cur; cur = t;
+        }
+        return prev[b.length()];
+    }
+
+    /**
+     * Como {@link #tiene} pero tolera errores de tipeo en palabras sueltas largas
+     * (1 error desde 5 letras, 2 desde 9): "prediccon" ≈ "prediccion", "segmentasion" ≈ "segmentacion".
+     */
+    public static boolean tieneAprox(String normalizado, String... claves) {
+        if (tiene(normalizado, claves)) return true;
+        Set<String> toks = tokens(normalizado);
+        for (String clave : claves) {
+            if (clave.endsWith("*") || clave.contains(" ") || clave.length() < 5) continue;
+            int max = clave.length() >= 9 ? 2 : 1;
+            for (String t : toks) {
+                if (t.length() >= 4 && distancia(t, clave, max) <= max) return true;
+            }
+        }
+        return false;
+    }
+
     /** Cuántas claves distintas coinciden (sirve para elegir la intención más fuerte). */
     public static int puntaje(String normalizado, String... claves) {
         int n = 0;
