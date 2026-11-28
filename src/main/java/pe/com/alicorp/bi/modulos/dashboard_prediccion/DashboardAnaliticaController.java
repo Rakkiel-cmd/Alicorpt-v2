@@ -29,9 +29,23 @@ public class DashboardAnaliticaController {
             ServicioRedNeuronalDL4J motorDl4j,
             ServicioAnaliticaSmile motorSmile) {
 
-        // 1. Resumen de Productos y Categorías directamente desde la tabla PRODUCTOS (3FN)
+        // 1. Resumen de Productos y Categorías directamente desde la tabla PRODUCTOS (3FN) con paginación eficiente
         app.get("/api/resumen_productos", ctx -> {
             String filtroCat = ctx.queryParam("categoria");
+            boolean tieneFiltroCat = filtroCat != null && !filtroCat.isBlank() && !"todos".equalsIgnoreCase(filtroCat.trim());
+            int limit = 48;
+            int offset = 0;
+            try {
+                if (ctx.queryParam("limit") != null) {
+                    limit = Math.max(1, Math.min(200, Integer.parseInt(ctx.queryParam("limit").trim())));
+                }
+            } catch (NumberFormatException ignored) {}
+            try {
+                if (ctx.queryParam("offset") != null) {
+                    offset = Math.max(0, Integer.parseInt(ctx.queryParam("offset").trim()));
+                }
+            } catch (NumberFormatException ignored) {}
+
             List<Map<String, Object>> productos = new ArrayList<>();
             List<Map<String, Object>> categorias = new ArrayList<>();
             double valorizacionGlobal = 0.0;
@@ -71,10 +85,10 @@ public class DashboardAnaliticaController {
                 INNER JOIN CATEGORIAS_PRODUCTO c ON p.id_categoria = c.id_categoria
                 WHERE p.activo = 'S'
                 """);
-            if (filtroCat != null && !filtroCat.isBlank() && !"todos".equalsIgnoreCase(filtroCat.trim())) {
+            if (tieneFiltroCat) {
                 sqlProd.append(" AND LOWER(c.nombre_categoria) = LOWER(?)");
             }
-            sqlProd.append(" ORDER BY valorizacion DESC");
+            sqlProd.append(" ORDER BY valorizacion DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY");
 
             List<String> stockNiveles = List.of("0-99", "100-499", "500-1499", "1500-2999", "3000+");
             List<Double> stockSkusPorNivel = new ArrayList<>(List.of(0.0, 0.0, 0.0, 0.0, 0.0));
@@ -130,9 +144,12 @@ public class DashboardAnaliticaController {
                 }
 
                 try (PreparedStatement ps = conn.prepareStatement(sqlProd.toString())) {
-                    if (filtroCat != null && !filtroCat.isBlank() && !"todos".equalsIgnoreCase(filtroCat.trim())) {
-                        ps.setString(1, filtroCat.trim());
+                    int idxParam = 1;
+                    if (tieneFiltroCat) {
+                        ps.setString(idxParam++, filtroCat.trim());
                     }
+                    ps.setInt(idxParam++, offset);
+                    ps.setInt(idxParam, limit);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             String sku = rs.getString("sku_codigo");
@@ -187,10 +204,25 @@ public class DashboardAnaliticaController {
                 catValores.add(((Number) categorias.get(i).get("valorizacion")).doubleValue());
             }
 
+            int totalFiltrados = totalSkusActivos;
+            if (tieneFiltroCat) {
+                totalFiltrados = 0;
+                for (Map<String, Object> cat : categorias) {
+                    if (filtroCat.trim().equalsIgnoreCase(String.valueOf(cat.get("nombre")))) {
+                        totalFiltrados = ((Number) cat.getOrDefault("skus", 0)).intValue();
+                        break;
+                    }
+                }
+            }
+
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("success", true);
             resp.put("motor_bd", "Supabase PostgreSQL 3FN (PRODUCTOS JOIN CATEGORIAS_PRODUCTO)");
             resp.put("total_productos", totalSkusActivos);
+            resp.put("total_filtrados", totalFiltrados);
+            resp.put("limit", limit);
+            resp.put("offset", offset);
+            resp.put("hay_mas", (offset + productos.size()) < totalFiltrados);
             resp.put("total_categorias", categorias.size());
             resp.put("total_registros", totalStockGlobal);
             resp.put("total_stock", totalStockGlobal);
@@ -321,37 +353,144 @@ public class DashboardAnaliticaController {
 
         app.post("/api/keras/comparar_productos", ctx -> {
             Map<String, Object> body = ctx.bodyAsClass(Map.class);
-            String categoria = String.valueOf(body.getOrDefault("tienda", body.getOrDefault("categoria", "Abarrotes"))).trim();
+            String prodSeleccionado = String.valueOf(body.getOrDefault("producto", "")).trim();
+            String categoriaParam = String.valueOf(body.getOrDefault("tienda", body.getOrDefault("categoria", ""))).trim();
+            double precioSim = Double.parseDouble(String.valueOf(body.getOrDefault("precio_unitario", body.getOrDefault("precio", 8.5))));
+            double stockSim = Double.parseDouble(String.valueOf(body.getOrDefault("stock_actual", body.getOrDefault("stock", 250))));
             double temp = Double.parseDouble(String.valueOf(body.getOrDefault("temperatura_zona", body.getOrDefault("temp", 22.0))));
             int mes = Integer.parseInt(String.valueOf(body.getOrDefault("mes", 6)));
             int dia = Integer.parseInt(String.valueOf(body.getOrDefault("dia_semana", body.getOrDefault("dia", 2))));
 
+            int idProdSel = -1;
+            int idCatSel = -1;
+            String categoriaReal = (!categoriaParam.isEmpty() && !"TODAS".equalsIgnoreCase(categoriaParam))
+                    ? categoriaParam : "Catálogo";
+            double precioRef = precioSim > 0 ? precioSim : 8.5;
+
             List<Map<String, Object>> comparativa = new ArrayList<>();
-            String sqlTop5 = """
-                SELECT p.nombre_producto, p.precio_base, p.stock_disponible, c.nombre_categoria
-                FROM PRODUCTOS p
-                INNER JOIN CATEGORIAS_PRODUCTO c ON p.id_categoria = c.id_categoria
-                WHERE p.activo = 'S'
-                ORDER BY (p.precio_base * p.stock_disponible) DESC
-                FETCH FIRST 5 ROWS ONLY
-                """;
-            try (Connection conn = DatabaseConfig.getDataSource().getConnection();
-                 PreparedStatement ps = conn.prepareStatement(sqlTop5);
-                 ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    String nom = rs.getString("nombre_producto");
-                    double pr = rs.getDouble("precio_base");
-                    double st = rs.getDouble("stock_disponible");
-                    String cat = rs.getString("nombre_categoria");
-                    double pred = motorDl4j.predecirProductoCatalogo(nom, cat, pr, st, temp, mes, dia);
-                    comparativa.add(Map.of(
-                            "producto", nom,
-                            "prediccion_soles", pred,
-                            "unidades_estimadas", Math.round((pred / Math.max(pr, 0.5)) * 10.0) / 10.0
-                    ));
+            Set<String> incluidos = new HashSet<>();
+
+            try (Connection conn = DatabaseConfig.getDataSource().getConnection()) {
+                // 1. Resolver categoría real y precio base del SKU seleccionado en tabla PRODUCTOS (3FN)
+                if (!prodSeleccionado.isEmpty()) {
+                    try (PreparedStatement psSel = conn.prepareStatement("""
+                            SELECT p.id_producto, p.nombre_producto, p.precio_base, c.id_categoria, c.nombre_categoria
+                            FROM PRODUCTOS p
+                            INNER JOIN CATEGORIAS_PRODUCTO c ON p.id_categoria = c.id_categoria
+                            WHERE p.activo = 'S' AND LOWER(p.nombre_producto) = LOWER(?)
+                            FETCH FIRST 1 ROWS ONLY
+                            """)) {
+                        psSel.setString(1, prodSeleccionado);
+                        try (ResultSet rs = psSel.executeQuery()) {
+                            if (rs.next()) {
+                                idProdSel = rs.getInt("id_producto");
+                                prodSeleccionado = rs.getString("nombre_producto");
+                                idCatSel = rs.getInt("id_categoria");
+                                categoriaReal = rs.getString("nombre_categoria");
+                                if (precioRef <= 0) precioRef = rs.getDouble("precio_base");
+                            }
+                        }
+                    }
                 }
-            } catch (SQLException ignored) {}
-            ctx.json(Map.of("success", true, "comparativa", comparativa));
+
+                // 2. Incluir SIEMPRE el producto simulado con el cálculo exacto del motor DL4J/ND4J
+                if (!prodSeleccionado.isEmpty()) {
+                    double predSim = motorDl4j.predecirProductoCatalogo(prodSeleccionado, categoriaReal, precioSim, stockSim, temp, mes, dia);
+                    Map<String, Object> itemSim = new LinkedHashMap<>();
+                    itemSim.put("producto", prodSeleccionado);
+                    itemSim.put("categoria", categoriaReal);
+                    itemSim.put("precio_base", Math.round(precioSim * 100.0) / 100.0);
+                    itemSim.put("stock_disponible", (int) Math.round(stockSim));
+                    itemSim.put("prediccion_soles", predSim);
+                    itemSim.put("unidades_estimadas", Math.round((predSim / Math.max(precioSim, 0.5)) * 10.0) / 10.0);
+                    itemSim.put("es_simulado", true);
+                    comparativa.add(itemSim);
+                    incluidos.add(prodSeleccionado.toLowerCase(Locale.ROOT));
+                }
+
+                // 3. Seleccionar hasta 4 SKUs comparativos de la MISMA categoría ordenados por cercanía de precio
+                int faltantes = 5 - comparativa.size();
+                if (idCatSel > 0 && faltantes > 0) {
+                    try (PreparedStatement psCat = conn.prepareStatement("""
+                            SELECT p.nombre_producto, p.precio_base, p.stock_disponible, c.nombre_categoria
+                            FROM PRODUCTOS p
+                            INNER JOIN CATEGORIAS_PRODUCTO c ON p.id_categoria = c.id_categoria
+                            WHERE p.activo = 'S' AND p.id_categoria = ? AND p.id_producto <> ?
+                            ORDER BY ABS(p.precio_base - ?) ASC, (p.precio_base * p.stock_disponible) DESC
+                            FETCH FIRST 12 ROWS ONLY
+                            """)) {
+                        psCat.setInt(1, idCatSel);
+                        psCat.setInt(2, idProdSel);
+                        psCat.setDouble(3, precioRef);
+                        try (ResultSet rs = psCat.executeQuery()) {
+                            while (rs.next() && comparativa.size() < 5) {
+                                String nom = rs.getString("nombre_producto");
+                                if (!incluidos.add(nom.toLowerCase(Locale.ROOT))) continue;
+                                double pr = rs.getDouble("precio_base");
+                                double st = rs.getDouble("stock_disponible");
+                                String cat = rs.getString("nombre_categoria");
+                                double pred = motorDl4j.predecirProductoCatalogo(nom, cat, pr, st, temp, mes, dia);
+                                Map<String, Object> peer = new LinkedHashMap<>();
+                                peer.put("producto", nom);
+                                peer.put("categoria", cat);
+                                peer.put("precio_base", Math.round(pr * 100.0) / 100.0);
+                                peer.put("stock_disponible", (int) Math.round(st));
+                                peer.put("prediccion_soles", pred);
+                                peer.put("unidades_estimadas", Math.round((pred / Math.max(pr, 0.5)) * 10.0) / 10.0);
+                                peer.put("es_simulado", false);
+                                comparativa.add(peer);
+                            }
+                        }
+                    }
+                }
+
+                // 4. Si la categoría tuvo menos de 4 pares, completar con los productos de precio más cercano del catálogo
+                faltantes = 5 - comparativa.size();
+                if (faltantes > 0) {
+                    try (PreparedStatement psFill = conn.prepareStatement("""
+                            SELECT p.nombre_producto, p.precio_base, p.stock_disponible, c.nombre_categoria
+                            FROM PRODUCTOS p
+                            INNER JOIN CATEGORIAS_PRODUCTO c ON p.id_categoria = c.id_categoria
+                            WHERE p.activo = 'S' AND p.id_producto <> ?
+                            ORDER BY ABS(p.precio_base - ?) ASC, (p.precio_base * p.stock_disponible) DESC
+                            FETCH FIRST 12 ROWS ONLY
+                            """)) {
+                        psFill.setInt(1, idProdSel);
+                        psFill.setDouble(2, precioRef);
+                        try (ResultSet rs = psFill.executeQuery()) {
+                            while (rs.next() && comparativa.size() < 5) {
+                                String nom = rs.getString("nombre_producto");
+                                if (!incluidos.add(nom.toLowerCase(Locale.ROOT))) continue;
+                                double pr = rs.getDouble("precio_base");
+                                double st = rs.getDouble("stock_disponible");
+                                String cat = rs.getString("nombre_categoria");
+                                double pred = motorDl4j.predecirProductoCatalogo(nom, cat, pr, st, temp, mes, dia);
+                                Map<String, Object> peer = new LinkedHashMap<>();
+                                peer.put("producto", nom);
+                                peer.put("categoria", cat);
+                                peer.put("precio_base", Math.round(pr * 100.0) / 100.0);
+                                peer.put("stock_disponible", (int) Math.round(st));
+                                peer.put("prediccion_soles", pred);
+                                peer.put("unidades_estimadas", Math.round((pred / Math.max(pr, 0.5)) * 10.0) / 10.0);
+                                peer.put("es_simulado", false);
+                                comparativa.add(peer);
+                            }
+                        }
+                    }
+                }
+            } catch (SQLException e) {
+                System.err.println("[!] Error en /api/keras/comparar_productos: " + e.getMessage());
+            }
+
+            // 5. Ordenar las 5 barras de mayor a menor demanda proyectada (S/.)
+            comparativa.sort(Comparator.comparingDouble((Map<String, Object> m) ->
+                    ((Number) m.getOrDefault("prediccion_soles", 0.0)).doubleValue()).reversed());
+
+            ctx.json(Map.of(
+                    "success", true,
+                    "categoria_comparada", categoriaReal,
+                    "comparativa", comparativa
+            ));
         });
 
         app.get("/api/keras/competencia/empresas", ctx -> {
@@ -635,84 +774,162 @@ public class DashboardAnaliticaController {
             }
         });
 
-        // 5. Reportes Mensuales y Proyección Futura
+        // 5. Reportes Mensuales y Proyección Futura (Regresión Lineal Real + Modelo Jerárquico 3FN)
         app.get("/api/reporte_mensual", ctx -> {
             String mes = ctx.queryParam("mes");
             if (mes == null || mes.isBlank()) mes = "2024-06";
+            LocalDate inicioMes;
+            try {
+                String[] parts = mes.trim().split("-");
+                inicioMes = LocalDate.of(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), 1);
+            } catch (Exception e) {
+                mes = "2024-06";
+                inicioMes = LocalDate.of(2024, 6, 1);
+            }
+            LocalDate finMes = inicioMes.plusMonths(1);
+            int mesNum = inicioMes.getMonthValue();
+
             List<Map<String, Object>> productos = new ArrayList<>();
-            double totalVentas = 0;
+            double totalVentas = 0.0;
+            double sumaVarPonderada = 0.0;
+            Map<String, Object> regresionMap = new LinkedHashMap<>();
+            Map<String, Object> riesgoDestacado = null;
 
             String sql = """
-                SELECT p.nombre_producto, p.precio_base, p.factor_mercado,
+                SELECT p.id_producto, p.sku_codigo, p.nombre_producto, p.precio_base, p.factor_mercado,
+                       p.id_categoria, c.nombre_categoria,
+                       AVG(t.precio_unitario) AS precio_mes,
                        SUM(t.cantidad_vendida) AS unidades,
                        SUM(t.ventas_totales) AS ventas
                 FROM PRODUCTOS p
+                INNER JOIN CATEGORIAS_PRODUCTO c ON p.id_categoria = c.id_categoria
                 INNER JOIN TRANSACCIONES_ALICORP t ON t.id_producto = p.id_producto
-                WHERE TO_CHAR(t.fecha_operacion, 'YYYY-MM') = ?
-                GROUP BY p.id_producto, p.nombre_producto, p.precio_base, p.factor_mercado
-                ORDER BY p.id_producto
+                WHERE t.fecha_operacion >= ? AND t.fecha_operacion < ?
+                GROUP BY p.id_producto, p.sku_codigo, p.nombre_producto, p.precio_base, p.factor_mercado,
+                         p.id_categoria, c.nombre_categoria
+                ORDER BY ventas DESC
                 """;
+
             try (Connection conn = DatabaseConfig.getDataSource().getConnection()) {
+                HistoricoReportesCache hist = obtenerHistoricoReportes(conn);
+                regresionMap = hist.construirMapaRegresion(mes);
+
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                    ps.setString(1, mes);
+                    ps.setDate(1, java.sql.Date.valueOf(inicioMes));
+                    ps.setDate(2, java.sql.Date.valueOf(finMes));
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
-                            double pActual = Math.round(rs.getDouble("precio_base") * 100.0) / 100.0;
-                            double factor = rs.getDouble("factor_mercado");
-                            double pFuturo = Math.round(pActual * (1.0 + factor) * 100.0) / 100.0;
+                            int idProd = rs.getInt("id_producto");
+                            int idCat = rs.getInt("id_categoria");
+                            String sku = rs.getString("sku_codigo");
+                            String nom = rs.getString("nombre_producto");
+                            String catNom = rs.getString("nombre_categoria");
+                            double pMes = rs.getDouble("precio_mes");
+                            double pActual = Math.round((pMes > 0 ? pMes : rs.getDouble("precio_base")) * 100.0) / 100.0;
+                            double factorMercado = rs.getDouble("factor_mercado");
                             double vtas = Math.round(rs.getDouble("ventas") * 100.0) / 100.0;
+                            long unidades = rs.getLong("unidades");
+
+                            ProyeccionSku proj = proyectarSkuJerarquico(hist, idProd, idCat, pActual, factorMercado, mesNum, 1.0, false);
                             totalVentas += vtas;
-                            productos.add(Map.of(
-                                    "producto", rs.getString("nombre_producto"),
-                                    "precio_actual", pActual,
-                                    "precio_futuro", pFuturo,
-                                    "ventas_mes", vtas
-                            ));
+                            sumaVarPonderada += proj.variacionPct * vtas;
+
+                            Map<String, Object> fila = new LinkedHashMap<>();
+                            fila.put("id_producto", idProd);
+                            fila.put("sku", sku);
+                            fila.put("producto", nom);
+                            fila.put("categoria", catNom);
+                            fila.put("foto", TiendaBuscadorController.obtenerFotoPorSku(sku));
+                            fila.put("icono", TiendaBuscadorController.obtenerEmojiCategoria(catNom));
+                            fila.put("precio_actual", pActual);
+                            fila.put("precio_futuro", proj.precioFuturo);
+                            fila.put("variacion", proj.variacionPct);
+                            fila.put("ventas_mes", vtas);
+                            fila.put("unidades", unidades);
+                            fila.put("estado", estadoRentabilidadMap(proj.variacionPct));
+                            fila.put("modelo", proj.metodo);
+                            productos.add(fila);
                         }
                     }
                 }
+
                 if (productos.isEmpty()) {
                     String sqlFallback = """
-                        SELECT p.nombre_producto, p.precio_base, p.factor_mercado,
-                               SUM(t.ventas_totales) / 24.0 AS ventas
+                        SELECT p.id_producto, p.sku_codigo, p.nombre_producto, p.precio_base, p.factor_mercado,
+                               p.id_categoria, c.nombre_categoria,
+                               SUM(t.ventas_totales) / GREATEST(1, COUNT(DISTINCT EXTRACT(YEAR FROM t.fecha_operacion) * 12 + EXTRACT(MONTH FROM t.fecha_operacion))) AS ventas,
+                               SUM(t.cantidad_vendida) / GREATEST(1, COUNT(DISTINCT EXTRACT(YEAR FROM t.fecha_operacion) * 12 + EXTRACT(MONTH FROM t.fecha_operacion))) AS unidades
                         FROM PRODUCTOS p
+                        INNER JOIN CATEGORIAS_PRODUCTO c ON p.id_categoria = c.id_categoria
                         INNER JOIN TRANSACCIONES_ALICORP t ON t.id_producto = p.id_producto
-                        GROUP BY p.id_producto, p.nombre_producto, p.precio_base, p.factor_mercado
-                        ORDER BY p.id_producto
+                        GROUP BY p.id_producto, p.sku_codigo, p.nombre_producto, p.precio_base, p.factor_mercado,
+                                 p.id_categoria, c.nombre_categoria
+                        ORDER BY ventas DESC
                         """;
+                    double estMes = hist.estacionalidadMes.getOrDefault(mesNum, 0.0) / 100.0;
                     try (PreparedStatement psF = conn.prepareStatement(sqlFallback);
                          ResultSet rsF = psF.executeQuery()) {
-                        int h = Math.abs(mes.hashCode() % 9);
                         while (rsF.next()) {
+                            int idProd = rsF.getInt("id_producto");
+                            int idCat = rsF.getInt("id_categoria");
+                            String sku = rsF.getString("sku_codigo");
+                            String nom = rsF.getString("nombre_producto");
+                            String catNom = rsF.getString("nombre_categoria");
                             double pActual = Math.round(rsF.getDouble("precio_base") * 100.0) / 100.0;
-                            double factor = rsF.getDouble("factor_mercado") + (h - 4) * 0.004;
-                            double pFuturo = Math.round(pActual * (1.0 + factor) * 100.0) / 100.0;
-                            double vtas = Math.round(rsF.getDouble("ventas") * (0.92 + h * 0.02) * 100.0) / 100.0;
+                            double factorMercado = rsF.getDouble("factor_mercado");
+                            double vtas = Math.round(rsF.getDouble("ventas") * (1.0 + estMes) * 100.0) / 100.0;
+                            long unidades = Math.max(1L, Math.round(rsF.getDouble("unidades") * (1.0 + estMes)));
+
+                            ProyeccionSku proj = proyectarSkuJerarquico(hist, idProd, idCat, pActual, factorMercado, mesNum, 1.0, false);
                             totalVentas += vtas;
-                            productos.add(Map.of(
-                                    "producto", rsF.getString("nombre_producto"),
-                                    "precio_actual", pActual,
-                                    "precio_futuro", pFuturo,
-                                    "ventas_mes", vtas
-                            ));
+                            sumaVarPonderada += proj.variacionPct * vtas;
+
+                            Map<String, Object> fila = new LinkedHashMap<>();
+                            fila.put("id_producto", idProd);
+                            fila.put("sku", sku);
+                            fila.put("producto", nom);
+                            fila.put("categoria", catNom);
+                            fila.put("foto", TiendaBuscadorController.obtenerFotoPorSku(sku));
+                            fila.put("icono", TiendaBuscadorController.obtenerEmojiCategoria(catNom));
+                            fila.put("precio_actual", pActual);
+                            fila.put("precio_futuro", proj.precioFuturo);
+                            fila.put("variacion", proj.variacionPct);
+                            fila.put("ventas_mes", vtas);
+                            fila.put("unidades", unidades);
+                            fila.put("estado", estadoRentabilidadMap(proj.variacionPct));
+                            fila.put("modelo", proj.metodo);
+                            productos.add(fila);
                         }
                     }
                 }
+
+                riesgoDestacado = seleccionarProductoMayorRiesgo(productos, "ventas_mes");
             } catch (SQLException e) {
                 System.err.println("[!] Error en /api/reporte_mensual: " + e.getMessage());
             }
-            ctx.json(Map.of(
-                    "success", true,
-                    "mes", mes,
-                    "total_ventas", Math.round(totalVentas * 100.0) / 100.0,
-                    "regresion", Map.of("m", 0.42, "b", 3.15, "r2", 0.84),
-                    "productos", productos
-            ));
+
+            double margenPonderado = totalVentas > 0 ? Math.round((sumaVarPonderada / totalVentas) * 100.0) / 100.0 : 0.0;
+            double margenLineal = regresionMap.containsKey("variacion_lineal_pct")
+                    ? ((Number) regresionMap.get("variacion_lineal_pct")).doubleValue()
+                    : margenPonderado;
+
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("success", true);
+            resp.put("mes", mes);
+            resp.put("total_productos", productos.size());
+            resp.put("total_ventas", Math.round(totalVentas * 100.0) / 100.0);
+            resp.put("margen_lineal_pct", margenLineal);
+            resp.put("margen_ponderado_pct", margenPonderado);
+            resp.put("regresion", regresionMap);
+            if (riesgoDestacado != null) resp.put("riesgo_destacado", riesgoDestacado);
+            resp.put("productos", productos);
+            ctx.json(resp);
         });
 
         app.get("/api/reporte_mensual/predecir_futuro", ctx -> {
             int anio = parseIntOrDefault(ctx.queryParam("anio"), 2027);
             int mes = Math.max(1, Math.min(12, parseIntOrDefault(ctx.queryParam("mes"), 1)));
+            boolean forzarRecalculo = "1".equals(ctx.queryParam("recalcular")) || "true".equalsIgnoreCase(ctx.queryParam("recalcular"));
             String periodo = String.format("%04d-%02d", anio, mes);
             String[] nombresMes = {"Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"};
             String nombreMes = nombresMes[mes - 1] + " " + anio;
@@ -720,97 +937,163 @@ public class DashboardAnaliticaController {
             List<Map<String, Object>> datos = new ArrayList<>();
             boolean reutilizado = false;
             double total = 0.0;
-            double sumaVar = 0.0;
+            double sumaVarPonderada = 0.0;
+            Map<String, Object> regresionMap = new LinkedHashMap<>();
+            Map<String, Object> riesgoDestacado = null;
 
             try (Connection conn = DatabaseConfig.getDataSource().getConnection()) {
-                String sqlCheck = """
-                    SELECT p.nombre_producto, p.precio_base, r.precio_estimado, r.variacion_pct, r.ventas_predichas
-                    FROM REPORTES_MENSUALES_PREDICHOS r
-                    INNER JOIN PRODUCTOS p ON r.id_producto = p.id_producto
-                    WHERE r.periodo_mes = ?
-                    ORDER BY p.id_producto
-                    """;
-                try (PreparedStatement ps = conn.prepareStatement(sqlCheck)) {
-                    ps.setString(1, periodo);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            reutilizado = true;
-                            double actual = Math.round(rs.getDouble("precio_base") * 100.0) / 100.0;
-                            double futuro = Math.round(rs.getDouble("precio_estimado") * 100.0) / 100.0;
-                            double varPct = Math.round(rs.getDouble("variacion_pct") * 100.0) / 100.0;
-                            double vtas = Math.round(rs.getDouble("ventas_predichas") * 100.0) / 100.0;
-                            total += vtas;
-                            sumaVar += varPct;
-                            datos.add(Map.of(
-                                    "producto", rs.getString("nombre_producto"),
-                                    "actual", actual,
-                                    "futuro", futuro,
-                                    "variacion", varPct,
-                                    "ventas", vtas,
-                                    "estado", estadoRentabilidadMap(varPct)
-                            ));
+                HistoricoReportesCache hist = obtenerHistoricoReportes(conn);
+                regresionMap = hist.construirMapaRegresion(periodo);
+
+                // Reutilizar caché persistida solo si ya fue calculada para el catálogo completo (>= 100 SKUs) y no se fuerza recálculo
+                if (!forzarRecalculo) {
+                    String sqlCheck = """
+                        SELECT p.id_producto, p.sku_codigo, p.nombre_producto, p.precio_base,
+                               c.nombre_categoria, r.precio_estimado, r.variacion_pct, r.ventas_predichas
+                        FROM REPORTES_MENSUALES_PREDICHOS r
+                        INNER JOIN PRODUCTOS p ON r.id_producto = p.id_producto
+                        INNER JOIN CATEGORIAS_PRODUCTO c ON p.id_categoria = c.id_categoria
+                        WHERE r.periodo_mes = ?
+                        ORDER BY r.ventas_predichas DESC
+                        """;
+                    try (PreparedStatement ps = conn.prepareStatement(sqlCheck)) {
+                        ps.setString(1, periodo);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                String sku = rs.getString("sku_codigo");
+                                String catNom = rs.getString("nombre_categoria");
+                                double actual = Math.round(rs.getDouble("precio_base") * 100.0) / 100.0;
+                                double futuro = Math.round(rs.getDouble("precio_estimado") * 100.0) / 100.0;
+                                double varPct = Math.round(rs.getDouble("variacion_pct") * 100.0) / 100.0;
+                                double vtas = Math.round(rs.getDouble("ventas_predichas") * 100.0) / 100.0;
+                                total += vtas;
+                                sumaVarPonderada += varPct * vtas;
+
+                                Map<String, Object> item = new LinkedHashMap<>();
+                                item.put("id_producto", rs.getInt("id_producto"));
+                                item.put("sku", sku);
+                                item.put("producto", rs.getString("nombre_producto"));
+                                item.put("categoria", catNom);
+                                item.put("foto", TiendaBuscadorController.obtenerFotoPorSku(sku));
+                                item.put("icono", TiendaBuscadorController.obtenerEmojiCategoria(catNom));
+                                item.put("actual", actual);
+                                item.put("futuro", futuro);
+                                item.put("variacion", varPct);
+                                item.put("ventas", vtas);
+                                item.put("estado", estadoRentabilidadMap(varPct));
+                                datos.add(item);
+                            }
                         }
+                    }
+                    // Si la tabla tenía un cálculo antiguo con solo 5 productos, descartarlo y recalcular con el catálogo real
+                    if (datos.size() >= Math.max(100, hist.tendenciaSku.size() / 2)) {
+                        reutilizado = true;
+                    } else {
+                        datos.clear();
+                        total = 0.0;
+                        sumaVarPonderada = 0.0;
                     }
                 }
 
                 if (datos.isEmpty()) {
                     String sqlProds = """
-                        SELECT p.id_producto, p.nombre_producto, p.precio_base, p.factor_mercado,
-                               SUM(t.ventas_totales) / 24.0 AS venta_mensual_base
+                        SELECT p.id_producto, p.sku_codigo, p.nombre_producto, p.precio_base, p.factor_mercado,
+                               p.id_categoria, c.nombre_categoria,
+                               COALESCE(SUM(t.ventas_totales), 0) AS ventas_hist_total,
+                               GREATEST(1, COUNT(DISTINCT EXTRACT(YEAR FROM t.fecha_operacion) * 12 + EXTRACT(MONTH FROM t.fecha_operacion))) AS meses_con_venta
                         FROM PRODUCTOS p
+                        INNER JOIN CATEGORIAS_PRODUCTO c ON p.id_categoria = c.id_categoria
                         INNER JOIN TRANSACCIONES_ALICORP t ON t.id_producto = p.id_producto
-                        GROUP BY p.id_producto, p.nombre_producto, p.precio_base, p.factor_mercado
-                        ORDER BY p.id_producto
+                        GROUP BY p.id_producto, p.sku_codigo, p.nombre_producto, p.precio_base, p.factor_mercado,
+                                 p.id_categoria, c.nombre_categoria
                         """;
-                    double mesesFuturos = (anio - 2025) * 12.0 + mes;
+                    int mesesTotalesHist = Math.max(1, hist.mesesOrdenados.size());
+                    double mesesFuturos = Math.max(1.0, (anio - hist.ultimoAnio) * 12.0 + (mes - hist.ultimoMes));
+                    double factorHorizonte = 1.0 + Math.min(2.2, mesesFuturos * 0.045);
+                    double estMesFrac = hist.estacionalidadMes.getOrDefault(mes, 0.0) / 100.0;
+
+                    List<Object[]> batchRows = new ArrayList<>();
                     try (PreparedStatement psP = conn.prepareStatement(sqlProds);
                          ResultSet rsP = psP.executeQuery()) {
                         while (rsP.next()) {
                             int idProd = rsP.getInt("id_producto");
+                            int idCat = rsP.getInt("id_categoria");
+                            String sku = rsP.getString("sku_codigo");
                             String nom = rsP.getString("nombre_producto");
+                            String catNom = rsP.getString("nombre_categoria");
                             double actual = Math.round(rsP.getDouble("precio_base") * 100.0) / 100.0;
-                            double factor = rsP.getDouble("factor_mercado");
-                            if (Math.abs(factor) < 0.001) {
-                                factor = (idProd % 2 == 1) ? 0.024 : -0.018;
-                            }
-                            double deriva = factor * (1.0 + (mesesFuturos * 0.035)) + ((mes - 6) * 0.002);
-                            double futuro = Math.round(actual * (1.0 + deriva) * 100.0) / 100.0;
-                            double varPct = Math.round(((futuro - actual) / actual) * 10000.0) / 100.0;
-                            double vtasBase = rsP.getDouble("venta_mensual_base");
-                            double vtas = Math.round(vtasBase * (1.0 + deriva * 0.8 + (anio - 2025) * 0.03) * 100.0) / 100.0;
-                            int unid = (int) Math.round(vtas / Math.max(0.5, futuro));
-                            Map<String, String> estMap = estadoRentabilidadMap(varPct);
+                            double factorMercado = rsP.getDouble("factor_mercado");
+                            double vtasMensualBase = rsP.getDouble("ventas_hist_total") / mesesTotalesHist;
+
+                            ProyeccionSku proj = proyectarSkuJerarquico(hist, idProd, idCat, actual, factorMercado, mes, factorHorizonte, true);
+                            double vtas = Math.round(Math.max(0.0, vtasMensualBase * (1.0 + (proj.variacionPct / 100.0) * 0.75 + estMesFrac * 0.60)) * 100.0) / 100.0;
+                            int unid = (int) Math.round(vtas / Math.max(0.5, proj.precioFuturo));
+                            Map<String, String> estMap = estadoRentabilidadMap(proj.variacionPct);
 
                             total += vtas;
-                            sumaVar += varPct;
-                            datos.add(Map.of(
-                                    "producto", nom,
-                                    "actual", actual,
-                                    "futuro", futuro,
-                                    "variacion", varPct,
-                                    "ventas", vtas,
-                                    "estado", estMap
-                            ));
+                            sumaVarPonderada += proj.variacionPct * vtas;
 
-                            try (PreparedStatement psIns = conn.prepareStatement(
-                                    "INSERT INTO REPORTES_MENSUALES_PREDICHOS (periodo_mes, id_producto, precio_estimado, unidades_predichas, ventas_predichas, variacion_pct, estado_rentab) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
-                                psIns.setString(1, periodo);
-                                psIns.setInt(2, idProd);
-                                psIns.setDouble(3, futuro);
-                                psIns.setInt(4, unid);
-                                psIns.setDouble(5, vtas);
-                                psIns.setDouble(6, varPct);
-                                psIns.setString(7, estMap.get("clase"));
-                                psIns.executeUpdate();
-                            } catch (Exception ignored) {}
+                            Map<String, Object> item = new LinkedHashMap<>();
+                            item.put("id_producto", idProd);
+                            item.put("sku", sku);
+                            item.put("producto", nom);
+                            item.put("categoria", catNom);
+                            item.put("foto", TiendaBuscadorController.obtenerFotoPorSku(sku));
+                            item.put("icono", TiendaBuscadorController.obtenerEmojiCategoria(catNom));
+                            item.put("actual", actual);
+                            item.put("futuro", proj.precioFuturo);
+                            item.put("variacion", proj.variacionPct);
+                            item.put("ventas", vtas);
+                            item.put("estado", estMap);
+                            item.put("modelo", proj.metodo);
+                            datos.add(item);
+
+                            batchRows.add(new Object[]{periodo, idProd, proj.precioFuturo, unid, vtas, proj.variacionPct, estMap.get("clase")});
                         }
                     }
+
+                    datos.sort(Comparator.comparingDouble((Map<String, Object> m) ->
+                            ((Number) m.getOrDefault("ventas", 0.0)).doubleValue()).reversed());
+
+                    // Guardado masivo eficiente en lotes de 500 filas (evita 7,303 roundtrips individuales)
+                    boolean prevAutoCommit = conn.getAutoCommit();
+                    try {
+                        conn.setAutoCommit(false);
+                        try (PreparedStatement psDel = conn.prepareStatement("DELETE FROM REPORTES_MENSUALES_PREDICHOS WHERE periodo_mes = ?")) {
+                            psDel.setString(1, periodo);
+                            psDel.executeUpdate();
+                        }
+                        try (PreparedStatement psIns = conn.prepareStatement(
+                                "INSERT INTO REPORTES_MENSUALES_PREDICHOS (periodo_mes, id_producto, precio_estimado, unidades_predichas, ventas_predichas, variacion_pct, estado_rentab) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                            int count = 0;
+                            for (Object[] r : batchRows) {
+                                psIns.setString(1, (String) r[0]);
+                                psIns.setInt(2, (Integer) r[1]);
+                                psIns.setDouble(3, (Double) r[2]);
+                                psIns.setInt(4, (Integer) r[3]);
+                                psIns.setDouble(5, (Double) r[4]);
+                                psIns.setDouble(6, (Double) r[5]);
+                                psIns.setString(7, (String) r[6]);
+                                psIns.addBatch();
+                                if (++count % 500 == 0) psIns.executeBatch();
+                            }
+                            if (count % 500 != 0) psIns.executeBatch();
+                        }
+                        conn.commit();
+                    } catch (Exception exIns) {
+                        try { conn.rollback(); } catch (Exception ignored) {}
+                        System.err.println("[!] Aviso guardando batch REPORTES_MENSUALES_PREDICHOS: " + exIns.getMessage());
+                    } finally {
+                        try { conn.setAutoCommit(prevAutoCommit); } catch (Exception ignored) {}
+                    }
                 }
+
+                riesgoDestacado = seleccionarProductoMayorRiesgo(datos, "ventas");
             } catch (SQLException e) {
                 System.err.println("[!] Error en predecir_futuro: " + e.getMessage());
             }
 
-            double margen = datos.isEmpty() ? 0.0 : Math.round((sumaVar / datos.size()) * 100.0) / 100.0;
+            double margenPonderado = total > 0 ? Math.round((sumaVarPonderada / total) * 100.0) / 100.0 : 0.0;
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("success", true);
             resp.put("anio", anio);
@@ -819,9 +1102,11 @@ public class DashboardAnaliticaController {
             resp.put("nombre_mes", nombreMes);
             resp.put("reutilizado", reutilizado);
             resp.put("origen", "supabase_postgresql_3fn");
-            resp.put("mensaje", reutilizado ? "Reporte recuperado de REPORTES_MENSUALES_PREDICHOS" : "Nueva predicción guardada en REPORTES_MENSUALES_PREDICHOS");
+            resp.put("mensaje", reutilizado ? "Reporte recuperado de REPORTES_MENSUALES_PREDICHOS" : "Nueva predicción jerárquica guardada en REPORTES_MENSUALES_PREDICHOS");
             resp.put("total", Math.round(total * 100.0) / 100.0);
-            resp.put("margen", margen);
+            resp.put("margen", margenPonderado);
+            resp.put("regresion", regresionMap);
+            if (riesgoDestacado != null) resp.put("riesgo_destacado", riesgoDestacado);
             resp.put("datos", datos);
             ctx.json(resp);
         });
@@ -899,9 +1184,295 @@ public class DashboardAnaliticaController {
     }
 
     private static Map<String, String> estadoRentabilidadMap(double variacion) {
-        if (variacion > 2.0) return Map.of("clase", "ganancia", "texto", "🟢 Ganancia");
-        if (variacion < -2.0) return Map.of("clase", "perdida", "texto", "🔴 Pérdida");
+        if (variacion >= 1.0) return Map.of("clase", "ganancia", "texto", "🟢 Ganancia");
+        if (variacion <= -1.0) return Map.of("clase", "perdida", "texto", "🔴 Pérdida");
         return Map.of("clase", "neutro", "texto", "⚪ Neutro");
+    }
+
+    // ==================== MOTOR DE REGRESIÓN LINEAL REAL Y PROYECCIÓN JERÁRQUICA (REPORTES) ====================
+    private static volatile HistoricoReportesCache cacheHistoricoReportes;
+    private static volatile long cacheHistoricoReportesTs = 0L;
+    private static final long CACHE_HISTORICO_TTL_MS = 120_000L;
+
+    private static final class SkuTrend {
+        final int mesesActivos;
+        final double pendPrecioMes;
+        final boolean tieneVarianzaPrecio;
+        final double pendDemandaPct;
+
+        SkuTrend(int mesesActivos, double pendPrecioMes, boolean tieneVarianzaPrecio, double pendDemandaPct) {
+            this.mesesActivos = mesesActivos;
+            this.pendPrecioMes = pendPrecioMes;
+            this.tieneVarianzaPrecio = tieneVarianzaPrecio;
+            this.pendDemandaPct = pendDemandaPct;
+        }
+    }
+
+    private static final class ProyeccionSku {
+        final double precioFuturo;
+        final double variacionPct;
+        final String metodo;
+
+        ProyeccionSku(double precioFuturo, double variacionPct, String metodo) {
+            this.precioFuturo = precioFuturo;
+            this.variacionPct = variacionPct;
+            this.metodo = metodo;
+        }
+    }
+
+    private static final class HistoricoReportesCache {
+        final List<String> mesesOrdenados = new ArrayList<>();
+        final Map<String, Integer> indicePorMes = new HashMap<>();
+        final Map<Integer, Double> estacionalidadMes = new HashMap<>();
+        final Map<Integer, Double> tendenciaCategoriaPct = new HashMap<>();
+        final Map<Integer, SkuTrend> tendenciaSku = new HashMap<>();
+        double regM = 0.0;
+        double regB = 0.0;
+        double regR2 = 0.0;
+        int ultimoAnio = 2025;
+        int ultimoMes = 12;
+
+        Map<String, Object> construirMapaRegresion(String periodo) {
+            int xCur = indicePorMes.getOrDefault(periodo, Math.max(1, mesesOrdenados.size()));
+            double yCur = regM * xCur + regB;
+            double yNext = regM * (xCur + 1) + regB;
+            double varLineal = Math.abs(yCur) > 1e-6 ? ((yNext - yCur) / Math.abs(yCur)) * 100.0 : 0.0;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("m", Math.round(regM * 100.0) / 100.0);
+            m.put("b", Math.round(regB * 100.0) / 100.0);
+            m.put("r2", Math.round(regR2 * 1000.0) / 1000.0);
+            m.put("variacion_lineal_pct", Math.round(varLineal * 100.0) / 100.0);
+            m.put("unidad_y", "miles S/.");
+            m.put("meses_serie", mesesOrdenados.size());
+            return m;
+        }
+    }
+
+    private static synchronized HistoricoReportesCache obtenerHistoricoReportes(Connection conn) throws SQLException {
+        long ahora = System.currentTimeMillis();
+        if (cacheHistoricoReportes != null && (ahora - cacheHistoricoReportesTs) < CACHE_HISTORICO_TTL_MS) {
+            return cacheHistoricoReportes;
+        }
+        HistoricoReportesCache h = new HistoricoReportesCache();
+
+        // 1. Serie temporal mensual agregada en SQL (regresión lineal real + estacionalidad del calendario)
+        String sqlSerie = """
+            SELECT EXTRACT(YEAR FROM t.fecha_operacion) AS anio,
+                   EXTRACT(MONTH FROM t.fecha_operacion) AS mes_num,
+                   SUM(t.ventas_totales) AS ventas_mes
+            FROM TRANSACCIONES_ALICORP t
+            GROUP BY EXTRACT(YEAR FROM t.fecha_operacion), EXTRACT(MONTH FROM t.fecha_operacion)
+            ORDER BY anio, mes_num
+            """;
+        List<Double> yMiles = new ArrayList<>();
+        Map<Integer, List<Double>> ventasPorMesCal = new HashMap<>();
+        double sumaTotalSerie = 0.0;
+
+        try (PreparedStatement ps = conn.prepareStatement(sqlSerie);
+             ResultSet rs = ps.executeQuery()) {
+            int idx = 0;
+            while (rs.next()) {
+                int anio = rs.getInt("anio");
+                int mesNum = rs.getInt("mes_num");
+                double vtas = rs.getDouble("ventas_mes");
+                idx++;
+                String clave = String.format("%04d-%02d", anio, mesNum);
+                h.mesesOrdenados.add(clave);
+                h.indicePorMes.put(clave, idx);
+                h.ultimoAnio = anio;
+                h.ultimoMes = mesNum;
+                yMiles.add(vtas / 1000.0);
+                sumaTotalSerie += vtas;
+                ventasPorMesCal.computeIfAbsent(mesNum, k -> new ArrayList<>()).add(vtas);
+            }
+        }
+
+        int n = yMiles.size();
+        if (n >= 2) {
+            double mx = (n + 1) / 2.0;
+            double my = yMiles.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+            double num = 0.0, den = 0.0;
+            for (int i = 0; i < n; i++) {
+                double dx = (i + 1) - mx;
+                double dy = yMiles.get(i) - my;
+                num += dx * dy;
+                den += dx * dx;
+            }
+            h.regM = den > 0 ? num / den : 0.0;
+            h.regB = my - h.regM * mx;
+            double ssTot = 0.0, ssRes = 0.0;
+            for (int i = 0; i < n; i++) {
+                double yReal = yMiles.get(i);
+                double yHat = h.regM * (i + 1) + h.regB;
+                ssTot += (yReal - my) * (yReal - my);
+                ssRes += (yReal - yHat) * (yReal - yHat);
+            }
+            h.regR2 = ssTot > 1e-9 ? Math.max(0.0, Math.min(1.0, 1.0 - (ssRes / ssTot))) : 0.0;
+
+            double mediaGlobal = sumaTotalSerie / n;
+            for (Map.Entry<Integer, List<Double>> e : ventasPorMesCal.entrySet()) {
+                double promMes = e.getValue().stream().mapToDouble(Double::doubleValue).average().orElse(mediaGlobal);
+                double estPct = mediaGlobal > 0 ? ((promMes - mediaGlobal) / mediaGlobal) * 100.0 : 0.0;
+                h.estacionalidadMes.put(e.getKey(), Math.max(-8.0, Math.min(8.0, estPct)));
+            }
+        }
+
+        // 2. Tendencia mensual por categoría (respaldo jerárquico Nivel 2)
+        String sqlCat = """
+            SELECT p.id_categoria,
+                   (EXTRACT(YEAR FROM t.fecha_operacion) * 12 + EXTRACT(MONTH FROM t.fecha_operacion)) AS m_idx,
+                   SUM(t.ventas_totales) AS ventas_cat
+            FROM TRANSACCIONES_ALICORP t
+            INNER JOIN PRODUCTOS p ON p.id_producto = t.id_producto
+            GROUP BY p.id_categoria, (EXTRACT(YEAR FROM t.fecha_operacion) * 12 + EXTRACT(MONTH FROM t.fecha_operacion))
+            ORDER BY p.id_categoria, m_idx
+            """;
+        Map<Integer, List<double[]>> seriesCat = new HashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(sqlCat);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                seriesCat.computeIfAbsent(rs.getInt("id_categoria"), k -> new ArrayList<>())
+                        .add(new double[]{rs.getDouble("m_idx"), rs.getDouble("ventas_cat")});
+            }
+        }
+        for (Map.Entry<Integer, List<double[]>> e : seriesCat.entrySet()) {
+            List<double[]> pts = e.getValue();
+            if (pts.size() < 2) {
+                h.tendenciaCategoriaPct.put(e.getKey(), 0.0);
+                continue;
+            }
+            double mx = 0.0, my = 0.0;
+            for (double[] pt : pts) { mx += pt[0]; my += pt[1]; }
+            mx /= pts.size(); my /= pts.size();
+            double num = 0.0, den = 0.0;
+            for (double[] pt : pts) {
+                num += (pt[0] - mx) * (pt[1] - my);
+                den += (pt[0] - mx) * (pt[0] - mx);
+            }
+            double slope = den > 0 ? num / den : 0.0;
+            double pct = my > 0 ? (slope / my) * 100.0 : 0.0;
+            h.tendenciaCategoriaPct.put(e.getKey(), Math.max(-8.0, Math.min(8.0, pct)));
+        }
+
+        // 3. Tendencia individual por SKU agregada directamente en SQL (1 fila por producto)
+        String sqlSku = """
+            WITH sku_mes AS (
+                SELECT t.id_producto,
+                       (EXTRACT(YEAR FROM t.fecha_operacion) * 12 + EXTRACT(MONTH FROM t.fecha_operacion)) AS m_idx,
+                       AVG(t.precio_unitario) AS precio_prom,
+                       SUM(t.ventas_totales) AS ventas_m
+                FROM TRANSACCIONES_ALICORP t
+                GROUP BY t.id_producto, (EXTRACT(YEAR FROM t.fecha_operacion) * 12 + EXTRACT(MONTH FROM t.fecha_operacion))
+            )
+            SELECT id_producto,
+                   COUNT(*) AS meses_activos,
+                   AVG(precio_prom) AS precio_media,
+                   MIN(precio_prom) AS precio_min,
+                   MAX(precio_prom) AS precio_max,
+                   AVG(ventas_m) AS ventas_media,
+                   SUM(m_idx) AS sum_x,
+                   SUM(m_idx * m_idx) AS sum_xx,
+                   SUM(m_idx * precio_prom) AS sum_xp,
+                   SUM(m_idx * ventas_m) AS sum_xv
+            FROM sku_mes
+            GROUP BY id_producto
+            """;
+        try (PreparedStatement ps = conn.prepareStatement(sqlSku);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                int idProd = rs.getInt("id_producto");
+                int mesesAct = rs.getInt("meses_activos");
+                double pMedia = rs.getDouble("precio_media");
+                double pMin = rs.getDouble("precio_min");
+                double pMax = rs.getDouble("precio_max");
+                double vMedia = rs.getDouble("ventas_media");
+                double sumX = rs.getDouble("sum_x");
+                double sumXX = rs.getDouble("sum_xx");
+                double sumXP = rs.getDouble("sum_xp");
+                double sumXV = rs.getDouble("sum_xv");
+                double den = mesesAct > 1 ? (sumXX - (sumX * sumX) / mesesAct) : 0.0;
+                double pendPrecio = den > 1e-6 ? (sumXP - sumX * pMedia) / den : 0.0;
+                double pendVentas = den > 1e-6 ? (sumXV - sumX * vMedia) / den : 0.0;
+                double pendDemPct = vMedia > 0 ? Math.max(-25.0, Math.min(25.0, (pendVentas / vMedia) * 100.0)) : 0.0;
+                boolean varPrecio = (pMax - pMin) > 0.01;
+                h.tendenciaSku.put(idProd, new SkuTrend(mesesAct, pendPrecio, varPrecio, pendDemPct));
+            }
+        }
+
+        cacheHistoricoReportes = h;
+        cacheHistoricoReportesTs = ahora;
+        return h;
+    }
+
+    private static ProyeccionSku proyectarSkuJerarquico(
+            HistoricoReportesCache hist,
+            int idProd,
+            int idCat,
+            double precioActual,
+            double factorMercado,
+            int mesNum,
+            double factorHorizonte,
+            boolean esFuturo) {
+        SkuTrend st = hist.tendenciaSku.get(idProd);
+        double estacionalidadPct = hist.estacionalidadMes.getOrDefault(mesNum, 0.0);
+        double tendCatPct = hist.tendenciaCategoriaPct.getOrDefault(idCat, 0.0);
+        double varPct;
+        String metodo;
+
+        if (st != null && st.mesesActivos >= 3 && st.tieneVarianzaPrecio && precioActual > 0) {
+            varPct = ((st.pendPrecioMes / precioActual) * 100.0 + estacionalidadPct * 0.25) * factorHorizonte;
+            metodo = "tendencia_sku";
+        } else {
+            double compDemanda = (st != null && st.mesesActivos >= 3) ? (st.pendDemandaPct * 0.22) : 0.0;
+            double compCategoria = tendCatPct * 0.50;
+            double compEstacional = estacionalidadPct * 0.40;
+            double compFactor = factorMercado * 100.0;
+            varPct = (compDemanda + compCategoria + compEstacional + compFactor) * factorHorizonte;
+            metodo = "jerarquico_cat_estacional";
+        }
+
+        double maxAbs = esFuturo ? 18.0 : 12.0;
+        varPct = Math.max(-maxAbs, Math.min(maxAbs, varPct));
+        double pFuturo = Math.max(0.10, Math.round(precioActual * (1.0 + varPct / 100.0) * 100.0) / 100.0);
+        double varFinal = precioActual > 0 ? Math.round(((pFuturo - precioActual) / precioActual) * 10000.0) / 100.0 : 0.0;
+        return new ProyeccionSku(pFuturo, varFinal, metodo);
+    }
+
+    private static Map<String, Object> seleccionarProductoMayorRiesgo(List<Map<String, Object>> filas, String campoVentas) {
+        if (filas == null || filas.isEmpty()) return null;
+        List<Double> ventasOrdenadas = new ArrayList<>(filas.size());
+        for (Map<String, Object> f : filas) {
+            double v = ((Number) f.getOrDefault(campoVentas, 0.0)).doubleValue();
+            if (v > 0) ventasOrdenadas.add(v);
+        }
+        double umbralMin = 0.0;
+        if (ventasOrdenadas.size() >= 4) {
+            Collections.sort(ventasOrdenadas);
+            umbralMin = ventasOrdenadas.get(ventasOrdenadas.size() / 4); // Percentil 25 para filtrar ruido
+        }
+
+        Map<String, Object> peor = null;
+        double peorVar = Double.POSITIVE_INFINITY;
+        double peorVentas = -1.0;
+
+        for (Map<String, Object> f : filas) {
+            double v = ((Number) f.getOrDefault(campoVentas, 0.0)).doubleValue();
+            if (v < umbralMin) continue;
+            double var = ((Number) f.getOrDefault("variacion", 0.0)).doubleValue();
+            if (var < peorVar - 1e-6 || (Math.abs(var - peorVar) <= 1e-6 && v > peorVentas)) {
+                peorVar = var;
+                peorVentas = v;
+                peor = f;
+            }
+        }
+        if (peor == null) peor = filas.get(0);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("producto", peor.get("producto"));
+        out.put("categoria", peor.getOrDefault("categoria", "Catálogo"));
+        out.put("variacion", peor.getOrDefault("variacion", 0.0));
+        out.put("ventas", peor.getOrDefault(campoVentas, 0.0));
+        return out;
     }
 
     private static int parseIntOrDefault(String s, int def) {
