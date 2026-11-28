@@ -1532,6 +1532,7 @@
                     <h2 class="section-title">Portafolio Core</h2>
                     <p class="section-sub">Líneas clave monitoreadas en tiempo real.</p>
                     <div class="tiles" id="marcasGrid"></div>
+                    <div id="marcasPaginacion" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;flex-wrap:wrap;"></div>
                 </div>
 
                 <div class="bloque">
@@ -1558,6 +1559,7 @@
                     <button class="active" data-filtro="todos">Todos</button>
                 </div>
                 <div id="productGrid" class="product-grid"></div>
+                <div id="productosPaginacion" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 22px;flex-wrap:wrap;"></div>
                 <div class="charts-grid">
                     <div class="chart-card"><h4>Stock Disponible por Producto (Top 12)</h4><div class="chart-container"><canvas id="chartUnidades"></canvas></div></div>
                     <div class="chart-card"><h4>Valorización de Inventario por Categoría (S/.)</h4><div class="chart-container"><canvas id="chartTiendasBar"></canvas></div></div>
@@ -1860,8 +1862,9 @@
                             <h2 id="kResultado">S/. --</h2>
                             <small id="kUnidades">Calculando escenario...</small>
                         </div>
-                        <h4 style="margin:0 0 10px;font-size:15px;">Demanda Comparativa por SKU</h4>
-                        <div class="chart-container" style="height: 240px;"><canvas id="chartKerasSim"></canvas></div>
+                        <h4 style="margin:0 0 2px;font-size:15px;">Demanda Comparativa por SKU</h4>
+                        <p id="kCompSubtitulo" class="hint" style="margin:0 0 10px;font-size:12px;">Comparativa vs. pares de la misma categoría</p>
+                        <div class="chart-container" style="height: 250px;"><canvas id="chartKerasSim"></canvas></div>
                     </div>
                 </div>
 
@@ -2185,6 +2188,15 @@
                     </div>
                     <div class="chart-card full">
                         <h4>Proyección por Producto</h4>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                            <input type="search" id="rfBuscar" placeholder="Buscar producto o categoría en proyección..." style="flex:1 1 240px;min-width:200px;padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle);color:var(--text-main);">
+                            <select id="rfFiltroEstado" style="padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle);color:var(--text-main);">
+                                <option value="todos">Estado: Todos</option>
+                                <option value="ganancia">🟢 Ganancia (≥ +1%)</option>
+                                <option value="neutro">⚪ Neutro</option>
+                                <option value="perdida">🔴 Pérdida (≤ -1%)</option>
+                            </select>
+                        </div>
                         <div class="table-wrap">
                             <table>
                                 <thead><tr>
@@ -2198,6 +2210,7 @@
                                 <tbody id="rfTabla"></tbody>
                             </table>
                         </div>
+                        <div id="rfPaginacion" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap;"></div>
                     </div>
                 </div>
 
@@ -2238,6 +2251,7 @@
                                     <tbody id="rfTablaCmp"></tbody>
                                 </table>
                             </div>
+                            <div id="rfCmpPaginacion" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap;"></div>
                         </div>
                     </div>
                 </div>
@@ -2268,6 +2282,22 @@
                 <div class="charts-grid">
                     <div class="chart-card full">
                         <h4>Rendimiento Mensual por Producto</h4>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                            <input type="search" id="rmBuscar" placeholder="Buscar por nombre de producto o categoría..." style="flex:1 1 260px;min-width:200px;padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle);color:var(--text-main);">
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                <select id="rmFiltroEstado" style="padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle);color:var(--text-main);">
+                                    <option value="todos">Estado: Todos</option>
+                                    <option value="ganancia">🟢 Ganancia (≥ +1%)</option>
+                                    <option value="neutro">⚪ Neutro</option>
+                                    <option value="perdida">🔴 Pérdida (≤ -1%)</option>
+                                </select>
+                                <select id="rmTamPagina" style="padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle);color:var(--text-main);">
+                                    <option value="20">20 por página</option>
+                                    <option value="50" selected>50 por página</option>
+                                    <option value="100">100 por página</option>
+                                </select>
+                            </div>
+                        </div>
                         <div class="table-wrap">
                             <table>
                                 <thead><tr>
@@ -2281,6 +2311,7 @@
                                 <tbody id="tablaReporte"><tr><td colspan="7">Selecciona un periodo para ver el cierre.</td></tr></tbody>
                             </table>
                         </div>
+                        <div id="rmPaginacion" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap;"></div>
                     </div>
                 </div>
             </div>
@@ -3925,10 +3956,66 @@
             cont.innerHTML = btns.join('');
         }
 
+        let productosTotalFiltrados = 0;
+        let productosMostrados = 24;
+        let productosCargandoMas = false;
+
+        function actualizarPaginacionProductos() {
+            const box = $('productosPaginacion');
+            if (!box) return;
+            const visibles = Math.min(productosMostrados, productosDatos.length);
+            const total = Math.max(productosTotalFiltrados, productosDatos.length);
+            if (!total) { box.innerHTML = ''; return; }
+            const quedan = visibles < total;
+            const puedeReducir = visibles > 24;
+            box.innerHTML = `
+                <span class="hint" style="margin:0;">Mostrando <strong>${visibles.toLocaleString('es-PE')}</strong> de <strong>${total.toLocaleString('es-PE')}</strong> productos${filtroActual !== 'todos' ? ' en ' + esc(filtroActual) : ''}.</span>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    ${puedeReducir ? `<button type="button" class="btn-sec" id="btnMenosProductos" ${productosCargandoMas ? 'disabled' : ''}>Mostrar menos (-24)</button>` : ''}
+                    ${quedan ? `<button type="button" class="btn-sec" id="btnMasProductos" ${productosCargandoMas ? 'disabled' : ''}>${productosCargandoMas ? 'Cargando...' : 'Cargar más productos (+24)'}</button>` : ''}
+                </div>
+            `;
+            const btnMas = $('btnMasProductos');
+            if (btnMas) btnMas.onclick = cargarMasProductosPortafolio;
+            const btnMenos = $('btnMenosProductos');
+            if (btnMenos) btnMenos.onclick = () => {
+                productosMostrados = Math.max(24, productosMostrados - 24);
+                pintarTarjetas();
+                pintarTablaProductos(productosDatos);
+            };
+        }
+
+        async function cargarMasProductosPortafolio() {
+            if (productosCargandoMas) return;
+            const objetivo = productosMostrados + 24;
+            if (productosDatos.length < objetivo && productosDatos.length < productosTotalFiltrados) {
+                productosCargandoMas = true;
+                actualizarPaginacionProductos();
+                try {
+                    const params = new URLSearchParams({ limit: '48', offset: String(productosDatos.length) });
+                    if (filtroActual && filtroActual !== 'todos') params.set('categoria', filtroActual);
+                    const resp = await fetch('/api/resumen_productos?' + params.toString());
+                    const d = await resp.json();
+                    if (resp.ok && d.success && Array.isArray(d.productos) && d.productos.length) {
+                        productosDatos = productosDatos.concat(d.productos);
+                        if (d.total_filtrados != null) productosTotalFiltrados = Number(d.total_filtrados);
+                    }
+                } catch (err) {
+                    console.warn('Error cargando más productos:', err);
+                } finally {
+                    productosCargandoMas = false;
+                }
+            }
+            productosMostrados = Math.min(objetivo, productosDatos.length);
+            pintarTarjetas();
+            pintarTablaProductos(productosDatos);
+        }
+
         function pintarTarjetas() {
-            const lista = productosDatos.slice(0, 24);
+            const lista = productosDatos.slice(0, productosMostrados);
             if (!lista.length) {
                 $('productGrid').innerHTML = '<p class="hint">No hay productos activos en esta categoría.</p>';
+                actualizarPaginacionProductos();
                 return;
             }
             const maxVal = Math.max(1, ...lista.map(p => Number(p.valorizacion || p.ventas || 0)));
@@ -3949,6 +4036,7 @@
                     <div class="bar"><i style="width:${Math.min(100, (val / maxVal * 100)).toFixed(1)}%"></i></div>
                 </div>`;
             }).join('');
+            actualizarPaginacionProductos();
         }
 
         $('filtros').addEventListener('click', async e => {
@@ -3958,12 +4046,14 @@
             document.querySelectorAll('#filtros button').forEach(x => x.classList.toggle('active', x === b));
             try {
                 const url = filtroActual === 'todos'
-                    ? '/api/resumen_productos'
-                    : '/api/resumen_productos?categoria=' + encodeURIComponent(filtroActual);
+                    ? '/api/resumen_productos?limit=48&offset=0'
+                    : '/api/resumen_productos?limit=48&offset=0&categoria=' + encodeURIComponent(filtroActual);
                 const resp = await fetch(url);
                 const d = await resp.json();
                 if (resp.ok && d.success) {
                     productosDatos = d.productos || [];
+                    productosTotalFiltrados = Number(d.total_filtrados ?? d.total_productos ?? productosDatos.length);
+                    productosMostrados = Math.min(24, productosDatos.length);
                     pintarTarjetas();
                     pintarTablaProductos(productosDatos);
                 }
@@ -3975,7 +4065,8 @@
         function pintarTablaProductos(lista) {
             const tbody = $('tablaProductos');
             if (!tbody) return;
-            tbody.innerHTML = (lista || []).slice(0, 40).map(p => {
+            const limiteTabla = Math.max(40, productosMostrados);
+            tbody.innerHTML = (lista || []).slice(0, limiteTabla).map(p => {
                 const badgeBajo = p.bajo_stock ? '<span class="badge-low-stock">Bajo</span>' : '';
                 return `
                 <tr><td>${renderImagenProducto(p, true)}<b>${esc(p.nombre)}</b><br><small style="color:var(--text-muted);">${esc(p.sku || '')} · ${esc(p.categoria || '')}</small></td>
@@ -4010,13 +4101,70 @@
             return resumenPromise;
         }
 
+        let inicioProductos = [];
+        let inicioTotal = 0;
+        let inicioMostrados = 16;
+        let inicioCargandoMas = false;
+
+        function pintarMarcasInicio() {
+            const visibles = inicioProductos.slice(0, inicioMostrados);
+            $('marcasGrid').innerHTML = visibles.length
+                ? visibles.map(p => `<button class="tile" data-go="productos"><em>${renderImagenProducto(p, false)}</em>${esc(p.nombre)}</button>`).join('')
+                : '<p class="hint">No hay productos activos registrados en la base de datos.</p>';
+            const pag = $('marcasPaginacion');
+            if (!pag) return;
+            const total = Math.max(inicioTotal, inicioProductos.length);
+            if (!total) { pag.innerHTML = ''; return; }
+            const quedan = visibles.length < total;
+            const puedeReducir = visibles.length > 16;
+            pag.innerHTML = `
+                <span class="hint" style="margin:0;">Mostrando <strong>${visibles.length.toLocaleString('es-PE')}</strong> de <strong>${total.toLocaleString('es-PE')}</strong> productos activos del catálogo.</span>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    ${puedeReducir ? `<button type="button" class="btn-sec" id="btnMenosMarcasInicio" ${inicioCargandoMas ? 'disabled' : ''}>Mostrar menos (-24)</button>` : ''}
+                    ${quedan ? `<button type="button" class="btn-sec" id="btnMasMarcasInicio" ${inicioCargandoMas ? 'disabled' : ''}>${inicioCargandoMas ? 'Cargando...' : 'Mostrar más productos (+24)'}</button>` : ''}
+                </div>
+            `;
+            const btnMas = $('btnMasMarcasInicio');
+            if (btnMas) btnMas.onclick = cargarMasMarcasInicio;
+            const btnMenos = $('btnMenosMarcasInicio');
+            if (btnMenos) btnMenos.onclick = () => {
+                inicioMostrados = Math.max(16, inicioMostrados - 24);
+                pintarMarcasInicio();
+            };
+        }
+
+        async function cargarMasMarcasInicio() {
+            if (inicioCargandoMas) return;
+            const objetivo = inicioMostrados + 24;
+            if (inicioProductos.length < objetivo && inicioProductos.length < inicioTotal) {
+                inicioCargandoMas = true;
+                pintarMarcasInicio();
+                try {
+                    const resp = await fetch('/api/resumen_productos?limit=48&offset=' + inicioProductos.length);
+                    const d = await resp.json();
+                    if (resp.ok && d.success && Array.isArray(d.productos) && d.productos.length) {
+                        inicioProductos = inicioProductos.concat(d.productos);
+                        if (d.total_productos != null) inicioTotal = Number(d.total_productos);
+                    }
+                } catch (err) {
+                    console.warn('Error cargando más productos en inicio:', err);
+                } finally {
+                    inicioCargandoMas = false;
+                }
+            }
+            inicioMostrados = Math.min(objetivo, inicioProductos.length);
+            pintarMarcasInicio();
+        }
+
         function renderizarInicio(d) {
             contar('hVentas', d.valorizacion_total || d.ventas_totales || 0, 'S/. ');
             contar('hRegistros', d.total_stock || d.total_registros || 0, '');
             contar('hProductos', d.total_productos || (d.productos ? d.productos.length : 0), '');
             contar('hTiendas', d.total_categorias || (d.categorias ? d.categorias.length : 0), '');
-            $('marcasGrid').innerHTML = (d.productos || []).slice(0, 10).map(p =>
-                `<button class="tile" data-go="productos"><em>${renderImagenProducto(p, false)}</em>${esc(p.nombre)}</button>`).join('');
+            inicioProductos = [...(d.productos || [])];
+            inicioTotal = Number(d.total_productos || inicioProductos.length);
+            inicioMostrados = Math.min(16, inicioProductos.length);
+            pintarMarcasInicio();
             inicioListo = true;
         }
 
@@ -4213,6 +4361,29 @@
                         const fecha = compra.fecha_compra ? new Date(compra.fecha_compra).toLocaleString('es-PE') : '--';
                         const cantidadItems = compra.items && compra.items.length ? compra.items.length : 0;
                         const etiquetaItems = cantidadItems === 1 ? '1 producto' : `${cantidadItems} productos`;
+                        const mapaMetodosPago = {
+                            contra_entrega: 'Contra entrega',
+                            yape_plin: 'Yape / Plin',
+                            transferencia: 'Transferencia'
+                        };
+                        const mapaEstadosPago = {
+                            pendiente_cobro: 'Pendiente cobro',
+                            por_verificar: 'Por verificar',
+                            pagado: 'Pagado'
+                        };
+                        const metodoRaw = String(compra.metodo_pago || '').trim().toLowerCase();
+                        const estadoPagoRaw = String(compra.estado_pago || '').trim().toLowerCase();
+                        const metodoLabel = metodoRaw ? (mapaMetodosPago[metodoRaw] || compra.metodo_pago) : '';
+                        const estadoPagoLabel = estadoPagoRaw ? (mapaEstadosPago[estadoPagoRaw] || compra.estado_pago) : '';
+                        const pagoResumenHtml = metodoLabel
+                            ? `<span class="pedido-items-count" title="Método y estado de pago">💳 ${esc(metodoLabel)}${estadoPagoLabel ? ' · ' + esc(estadoPagoLabel) : ''}</span>`
+                            : '';
+                        const pagoDetalleHtml = metodoLabel
+                            ? `<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12.5px;">
+                                   <span><b>Método de pago:</b> ${esc(metodoLabel)}</span>
+                                   <span><b>Estado de pago:</b> ${esc(estadoPagoLabel || 'Registrado')}</span>
+                               </div>`
+                            : '';
                         const filasDetalle = items.map(item => {
                             const nombreProducto = item.producto || item.nombre || 'Sin producto';
                             return `
@@ -4231,11 +4402,13 @@
                                     </div>
                                     <div class="pedido-fecha"><span class="pedido-label">Fecha</span><small>${esc(fecha)}</small></div>
                                     <span class="pedido-items-count">${cantidadItems ? etiquetaItems : 'Sin detalle'}</span>
+                                    ${pagoResumenHtml}
                                     <b class="pedido-total">S/. ${fmt(compra.total || 0)}</b>
                                     <span class="pedido-estado pedido-status pedido-estado-${estado}" data-compra-estado-resumen="${idSafe}">${esc(etiquetaEstadoCompra(compra.estado))}</span>
                                     <span class="pedido-toggle"><span class="pedido-toggle-cerrado">Ver detalle</span><span class="pedido-toggle-abierto">Ocultar detalle</span></span>
                                 </summary>
                                 <div class="pedido-detalle">
+                                    ${pagoDetalleHtml}
                                     <div class="table-wrap">
                                         <table>
                                             <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Precio unitario</th><th class="num">Subtotal</th></tr></thead>
@@ -4279,7 +4452,9 @@
         }
 
         function renderizarProductos(d) {
-            productosDatos = d.productos || [];
+            productosDatos = [...(d.productos || [])];
+            productosTotalFiltrados = Number(d.total_filtrados ?? d.total_productos ?? productosDatos.length);
+            productosMostrados = Math.min(24, productosDatos.length);
             construirFiltrosCategorias(d.categorias || d.tiendas || []);
             const top12 = productosDatos.slice(0, 12);
             const nombresProd = top12.map(p => p.nombre.length > 26 ? p.nombre.slice(0, 24) + '…' : p.nombre);
@@ -4773,7 +4948,7 @@
                 $('kResultado').textContent = 'S/. ' + fmt(d1.prediccion_soles);
                 $('kUnidades').textContent = '≈ ' + d1.unidades_estimadas + ' unidades estimadas · Motor: ' + d1.motor;
 
-                // 2. Comparativa entre todos los productos
+                // 2. Benchmark dinámico por categoría (SKU simulado en naranja + 4 pares de la misma categoría ordenados de mayor a menor)
                 const r2 = await fetch('/api/keras/comparar_productos', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -4783,23 +4958,86 @@
                 const d2 = await r2.json();
                 if (mi !== kSeq) return;
 
-                if (d2.success && d2.comparativa) {
-                    const etiquetas = d2.comparativa.map(x => x.producto);
-                    const valores = d2.comparativa.map(x => x.prediccion_soles);
-                    const colores = etiquetas.map(n => n === producto ? '#ea580c' : '#818cf8');
-
-                    if (charts.chartKerasSim) {
-                        charts.chartKerasSim.data.labels = etiquetas;
-                        charts.chartKerasSim.data.datasets[0].data = valores;
-                        charts.chartKerasSim.data.datasets[0].backgroundColor = colores;
-                        charts.chartKerasSim.update();
-                    } else {
-                        dibujar('chartKerasSim', {
-                            type: 'bar',
-                            data: { labels: etiquetas, datasets: [{ label: 'Venta estimada (S/.)', data: valores, backgroundColor: colores, borderRadius: 6 }] },
-                            options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
-                        });
+                if (d2.success && Array.isArray(d2.comparativa) && d2.comparativa.length) {
+                    const catComp = d2.categoria_comparada || 'Catálogo';
+                    if ($('kCompSubtitulo')) {
+                        $('kCompSubtitulo').innerHTML = `Comparativa vs. Top SKUs de <strong>${esc(catComp)}</strong> · <span style="color:#f97316;font-weight:700;">■ Producto simulado</span>`;
                     }
+
+                    // Asegurar coincidencia exacta entre la barra simulada y el KPI superior
+                    const itemsComp = d2.comparativa.map(x => ({
+                        ...x,
+                        prediccion_soles: x.es_simulado ? d1.prediccion_soles : Number(x.prediccion_soles || 0),
+                        unidades_estimadas: x.es_simulado ? d1.unidades_estimadas : Number(x.unidades_estimadas || 0)
+                    })).sort((a, b) => b.prediccion_soles - a.prediccion_soles);
+
+                    const truncarSku = (txt, maxLen) => {
+                        const s = String(txt || '');
+                        return s.length > maxLen ? s.slice(0, maxLen - 1).trimEnd() + '…' : s;
+                    };
+                    const etiquetas = itemsComp.map(x => x.es_simulado
+                        ? truncarSku(x.producto, 24) + ' (Simulado)'
+                        : truncarSku(x.producto, 30));
+                    const valores = itemsComp.map(x => x.prediccion_soles);
+                    const colores = itemsComp.map(x => x.es_simulado ? '#f97316' : '#818cf8');
+                    const maxValor = Math.max(10, ...valores);
+                    window.__kerasCompItems = itemsComp;
+
+                    dibujar('chartKerasSim', {
+                        type: 'bar',
+                        data: {
+                            labels: etiquetas,
+                            datasets: [{
+                                label: 'Demanda proyectada (S/.)',
+                                data: valores,
+                                backgroundColor: colores,
+                                borderRadius: 6
+                            }]
+                        },
+                        options: {
+                            indexAxis: 'y',
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            layout: { padding: { left: 4, right: 12 } },
+                            plugins: {
+                                legend: { display: false },
+                                tooltip: {
+                                    callbacks: {
+                                        title: (ctxList) => {
+                                            const item = (window.__kerasCompItems || [])[ctxList[0].dataIndex];
+                                            if (!item) return ctxList[0].label;
+                                            return item.producto + (item.es_simulado ? ' (Simulado)' : '');
+                                        },
+                                        label: (ctx) => {
+                                            const item = (window.__kerasCompItems || [])[ctx.dataIndex];
+                                            const val = item ? item.prediccion_soles : ctx.parsed.x;
+                                            const unid = item ? item.unidades_estimadas : '';
+                                            return `Demanda proyectada: S/. ${fmt(val)}` + (unid !== '' ? ` (≈ ${unid} u.)` : '');
+                                        },
+                                        afterLabel: (ctx) => {
+                                            const item = (window.__kerasCompItems || [])[ctx.dataIndex];
+                                            return item ? `Categoría: ${item.categoria || catComp}` : '';
+                                        }
+                                    }
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    beginAtZero: true,
+                                    suggestedMax: Math.ceil(maxValor * 1.12),
+                                    ticks: {
+                                        callback: (v) => 'S/. ' + Number(v).toLocaleString('es-PE')
+                                    }
+                                },
+                                y: {
+                                    ticks: {
+                                        autoSkip: false,
+                                        font: { size: 11 }
+                                    }
+                                }
+                            }
+                        }
+                    });
                 }
             } catch (err) {
                 if (mi === kSeq) $('kUnidades').textContent = 'Error: ' + err.message;
@@ -4996,11 +5234,11 @@
         const MES_FIN    = { anio: 2025, mes: 12 };
         const NOMBRES_MES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
-        // Decide el estado según la regla del docente:
-        // Ganancia si sube más de 2% | Neutro entre -2% y +2% | Pérdida si baja más de 2%
+        // Calibración comercial de rentabilidad:
+        // Ganancia si >= +1.00% | Pérdida si <= -1.00% | Neutro entre -0.99% y +0.99%
         function estadoRentabilidad(variacion) {
-            if (variacion > 2)  return { clase: 'ganancia', texto: '🟢 Ganancia' };
-            if (variacion < -2) return { clase: 'perdida',  texto: '🔴 Pérdida' };
+            if (variacion >= 1.0)  return { clase: 'ganancia', texto: '🟢 Ganancia' };
+            if (variacion <= -1.0) return { clase: 'perdida',  texto: '🔴 Pérdida' };
             return { clase: 'neutro', texto: '⚪ Neutro' };
         }
 
@@ -5033,52 +5271,52 @@ function inicializarReporte() {
     cargarReporte('2024-06');
 }
 
-        // Pide los datos del mes al backend. Si falla, usa los datos de ejemplo y avisa.
-        async function cargarReporte(mes) {
-            const tbody = $('tablaReporte');
-            tbody.innerHTML = '<tr><td colspan="7">Cargando reporte...</td></tr>';
-            $('rmDemo').style.display = 'none';
+        // Estado paginado y filtrado de Rendimiento Mensual por Producto
+        let rmDatosCompletos = [];
+        let rmDatosFiltrados = [];
+        let rmPaginaActual = 1;
+        window.__rmDatosActuales = [];
+        window.__rmDatosFiltrados = [];
 
-            let filas, regresion = null;
-            try {
-                const resp = await fetch('/api/reporte_mensual?mes=' + encodeURIComponent(mes));
-                if (!resp.ok) throw new Error('Servidor retornó ' + resp.status);
-                const d = await resp.json();
-                if (d.success === false) throw new Error(d.message || 'sin datos');
-                // Acepta un arreglo directo o { productos: [...], regresion: { m, b, r2 } }
-                filas = Array.isArray(d) ? d : d.productos;
-                regresion = Array.isArray(d) ? null : d.regresion;
-            } catch (err) {
-                console.warn('Reporte mensual: usando datos de ejemplo.', err);
-                filas = reporteDemo();
-                $('rmDemo').textContent = 'Estás viendo datos de EJEMPLO: el endpoint /api/reporte_mensual todavía no responde (' + err.message + ').';
-                $('rmDemo').style.display = 'block';
-            }
-            pintarReporte(filas, regresion);
-        }
-
-        // Calcula todo y pinta la tabla y las 3 tarjetas
-        function pintarReporte(filas, regresion) {
+        function renderizarTablaReportePaginada() {
             const tbody = $('tablaReporte');
-            if (!filas || !filas.length) {
-                tbody.innerHTML = '<tr><td colspan="7">No hay ventas registradas en este mes.</td></tr>';
-                $('rmVentaTotal').textContent = 'S/. 0.00';
-                $('rmMargen').textContent = '--';
-                $('rmRiesgo').textContent = '--';
+            const pagBox = $('rmPaginacion');
+            if (!tbody) return;
+
+            const q = ($('rmBuscar') ? $('rmBuscar').value : '').trim().toLowerCase();
+            const estFiltro = $('rmFiltroEstado') ? $('rmFiltroEstado').value : 'todos';
+            const tamPag = Number($('rmTamPagina') ? $('rmTamPagina').value : 50) || 50;
+
+            rmDatosFiltrados = rmDatosCompletos.filter(d => {
+                if (estFiltro !== 'todos' && d.estado.clase !== estFiltro) return false;
+                if (q) {
+                    const nom = (d.producto || '').toLowerCase();
+                    const cat = (d.categoria || '').toLowerCase();
+                    if (!nom.includes(q) && !cat.includes(q)) return false;
+                }
+                return true;
+            });
+            window.__rmDatosFiltrados = rmDatosFiltrados;
+
+            const total = rmDatosFiltrados.length;
+            const totalPags = Math.max(1, Math.ceil(total / tamPag));
+            if (rmPaginaActual > totalPags) rmPaginaActual = totalPags;
+            if (rmPaginaActual < 1) rmPaginaActual = 1;
+
+            if (!total) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">No hay productos que coincidan con los filtros seleccionados.</td></tr>';
+                if (pagBox) pagBox.innerHTML = '<span class="hint" style="margin:0;">0 productos encontrados.</span>';
                 return;
             }
 
-            // Variación % = ((precio futuro - precio actual) / precio actual) * 100
-            const datos = filas.map(f => {
-                const actual = Number(f.precio_actual), futuro = Number(f.precio_futuro);
-                const variacion = actual ? ((futuro - actual) / actual) * 100 : 0;
-                return { producto: f.producto, actual, futuro, ventas: Number(f.ventas_mes), variacion, estado: estadoRentabilidad(variacion) };
-            });
-            // Tabla: una fila por producto
-            tbody.innerHTML = datos.map(d => `
+            const inicio = (rmPaginaActual - 1) * tamPag;
+            const fin = Math.min(inicio + tamPag, total);
+            const pagina = rmDatosFiltrados.slice(inicio, fin);
+
+            tbody.innerHTML = pagina.map(d => `
                 <tr>
-                    <td><b>${iconoMini(d.producto)} ${esc(d.producto)}</b></td>
-                    <td>${nombreCategoria(d.producto)}</td>
+                    <td>${renderImagenProducto(d, true)}<b>${esc(d.producto)}</b></td>
+                    <td>${esc(d.categoria || 'Catálogo')}</td>
                     <td class="num">${fmt(d.actual)}</td>
                     <td class="num">${fmt(d.futuro)}</td>
                     <td class="num ${d.variacion >= 0 ? 'rm-pos' : 'rm-neg'}">${d.variacion >= 0 ? '+' : ''}${fmt(d.variacion)}%</td>
@@ -5086,21 +5324,115 @@ function inicializarReporte() {
                     <td><span class="rm-badge ${d.estado.clase}">${d.estado.texto}</span></td>
                 </tr>`).join('');
 
-            // Tarjeta 1: venta total del mes (suma de todas las ventas)
-            $('rmVentaTotal').textContent = 'S/. ' + fmt(datos.reduce((s, d) => s + d.ventas, 0));
+            if (pagBox) {
+                pagBox.innerHTML = `
+                    <span class="hint" style="margin:0;">Mostrando <strong>${(inicio + 1).toLocaleString('es-PE')}–${fin.toLocaleString('es-PE')}</strong> de <strong>${total.toLocaleString('es-PE')}</strong> productos (ordenados por ventas del mes).</span>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <button type="button" class="btn-sec" id="rmPagPrev" ${rmPaginaActual <= 1 ? 'disabled' : ''}>← Anterior</button>
+                        <span style="font-size:12.5px;font-weight:700;color:var(--text-main);">Página ${rmPaginaActual} de ${totalPags}</span>
+                        <button type="button" class="btn-sec" id="rmPagNext" ${rmPaginaActual >= totalPags ? 'disabled' : ''}>Siguiente →</button>
+                    </div>
+                `;
+                if ($('rmPagPrev')) $('rmPagPrev').onclick = () => { rmPaginaActual--; renderizarTablaReportePaginada(); };
+                if ($('rmPagNext')) $('rmPagNext').onclick = () => { rmPaginaActual++; renderizarTablaReportePaginada(); };
+            }
+        }
 
-            // Tarjeta 2: indicador lineal = promedio de las variaciones
-            const margen = datos.reduce((s, d) => s + d.variacion, 0) / datos.length;
+        // Pide los datos del mes al backend. Si falla, usa los datos de ejemplo y avisa.
+        async function cargarReporte(mes) {
+            const tbody = $('tablaReporte');
+            tbody.innerHTML = '<tr><td colspan="7">Cargando reporte...</td></tr>';
+            $('rmDemo').style.display = 'none';
+
+            let filas, regresion = null, meta = null;
+            try {
+                const resp = await fetch('/api/reporte_mensual?mes=' + encodeURIComponent(mes));
+                if (!resp.ok) throw new Error('Servidor retornó ' + resp.status);
+                const d = await resp.json();
+                if (d.success === false) throw new Error(d.message || 'sin datos');
+                filas = Array.isArray(d) ? d : d.productos;
+                regresion = Array.isArray(d) ? null : d.regresion;
+                meta = Array.isArray(d) ? null : d;
+            } catch (err) {
+                console.warn('Reporte mensual: usando datos de ejemplo.', err);
+                filas = reporteDemo();
+                $('rmDemo').textContent = 'Estás viendo datos de EJEMPLO: el endpoint /api/reporte_mensual todavía no responde (' + err.message + ').';
+                $('rmDemo').style.display = 'block';
+            }
+            pintarReporte(filas, regresion, meta);
+        }
+
+        // Calcula todo y pinta la tabla paginada y las 3 tarjetas coherentes
+        function pintarReporte(filas, regresion, meta) {
+            const tbody = $('tablaReporte');
+            if (!filas || !filas.length) {
+                rmDatosCompletos = [];
+                rmDatosFiltrados = [];
+                window.__rmDatosActuales = [];
+                window.__rmDatosFiltrados = [];
+                tbody.innerHTML = '<tr><td colspan="7">No hay ventas registradas en este mes.</td></tr>';
+                if ($('rmPaginacion')) $('rmPaginacion').innerHTML = '';
+                $('rmVentaTotal').textContent = 'S/. 0.00';
+                $('rmMargen').textContent = '--';
+                $('rmRiesgo').textContent = '--';
+                return;
+            }
+
+            const datos = filas.map(f => {
+                const actual = Number(f.precio_actual || 0), futuro = Number(f.precio_futuro || 0);
+                const variacion = (f.variacion !== undefined && f.variacion !== null)
+                    ? Number(f.variacion)
+                    : (actual ? ((futuro - actual) / actual) * 100 : 0);
+                return {
+                    producto: f.producto,
+                    nombre: f.producto,
+                    categoria: f.categoria || nombreCategoria(f.producto),
+                    foto: f.foto || '',
+                    icono: f.icono || '📦',
+                    actual,
+                    futuro,
+                    ventas: Number(f.ventas_mes || 0),
+                    variacion,
+                    estado: estadoRentabilidad(variacion)
+                };
+            }).sort((a, b) => b.ventas - a.ventas);
+
+            rmDatosCompletos = datos;
+            window.__rmDatosActuales = datos;
+            rmPaginaActual = 1;
+            renderizarTablaReportePaginada();
+
+            // Tarjeta 1: venta total del mes
+            const totalVentas = (meta && meta.total_ventas != null)
+                ? Number(meta.total_ventas)
+                : datos.reduce((s, d) => s + d.ventas, 0);
+            $('rmVentaTotal').textContent = 'S/. ' + fmt(totalVentas);
+
+            // Tarjeta 2: Margen Lineal Proyectado coherente con y = mx + b · R²
+            const varPonderada = totalVentas > 0
+                ? datos.reduce((s, d) => s + d.variacion * d.ventas, 0) / totalVentas
+                : 0;
+            const margen = (meta && meta.margen_lineal_pct != null)
+                ? Number(meta.margen_lineal_pct)
+                : (regresion && regresion.variacion_lineal_pct != null ? Number(regresion.variacion_lineal_pct) : varPonderada);
             $('rmMargen').textContent = (margen >= 0 ? '+' : '') + fmt(margen) + '%';
             $('rmMargenCard').style.setProperty('--accent', margen >= 0 ? '#10b981' : '#dc2626');
-            $('rmMargenDetalle').textContent = regresion
-                ? `y = ${fmt(regresion.m)}x + ${fmt(regresion.b)} · R² = ${fmt(regresion.r2)}`
-                : 'Predicción de la Regresión Lineal';
+            if (regresion && regresion.m != null) {
+                const signoB = Number(regresion.b) >= 0 ? '+' : '-';
+                $('rmMargenDetalle').textContent = `y = ${fmt(regresion.m)}x ${signoB} ${fmt(Math.abs(regresion.b))} · R² = ${Number(regresion.r2 || 0).toFixed(3)}`;
+            } else {
+                $('rmMargenDetalle').textContent = 'Regresión lineal sobre facturación mensual';
+            }
 
-            // Tarjeta 3: producto con mayor riesgo = el que tiene la peor variación
-            const peor = datos.reduce((a, b) => (b.variacion < a.variacion ? b : a));
+            // Tarjeta 3: producto con mayor riesgo real del periodo (filtrando ruido de ventas mínimas)
+            let peor = meta && meta.riesgo_destacado ? meta.riesgo_destacado : null;
+            if (!peor) {
+                const activos = datos.filter(d => d.ventas > 0);
+                const pool = activos.length ? activos : datos;
+                peor = pool.reduce((a, b) => (b.variacion < a.variacion ? b : a));
+            }
             $('rmRiesgo').textContent = peor.producto;
-            $('rmRiesgoDetalle').textContent = 'Variación proyectada: ' + fmt(peor.variacion) + '%';
+            $('rmRiesgoDetalle').textContent = `Variación proyectada: ${Number(peor.variacion) >= 0 ? '+' : ''}${fmt(peor.variacion)}% · Ventas: S/. ${fmt(peor.ventas || 0)}`;
         }
 
 
@@ -5210,32 +5542,141 @@ function rfInicializar() {
     $('rfCerrarCmp').addEventListener('click', () => $('rfModalCmp').classList.remove('open'));
     $('rfBtnGenerar').addEventListener('click', rfGenerar);
     $('rfBtnComparar').addEventListener('click', rfComparar);
+    if ($('rmBuscar')) $('rmBuscar').addEventListener('input', () => { rmPaginaActual = 1; renderizarTablaReportePaginada(); });
+    if ($('rmFiltroEstado')) $('rmFiltroEstado').addEventListener('change', () => { rmPaginaActual = 1; renderizarTablaReportePaginada(); });
+    if ($('rmTamPagina')) $('rmTamPagina').addEventListener('change', () => { rmPaginaActual = 1; renderizarTablaReportePaginada(); });
+    if ($('rfBuscar')) $('rfBuscar').addEventListener('input', () => { rfPaginaActual = 1; renderizarTablaFuturoPaginada(); });
+    if ($('rfFiltroEstado')) $('rfFiltroEstado').addEventListener('change', () => { rfPaginaActual = 1; renderizarTablaFuturoPaginada(); });
 }
 
-// BOTÓN 1: genera o recupera el reporte de la fecha futura elegida con Red Neuronal & BD
+let rfPaginaActual = 1;
+let rfCmpFilas = [];
+let rfCmpPaginaActual = 1;
+
+function renderizarTablaFuturoPaginada() {
+    if (!rfPred || !Array.isArray(rfPred.datos)) return;
+    const tbody = $('rfTabla');
+    const pagBox = $('rfPaginacion');
+    if (!tbody) return;
+
+    const q = ($('rfBuscar') ? $('rfBuscar').value : '').trim().toLowerCase();
+    const estFiltro = $('rfFiltroEstado') ? $('rfFiltroEstado').value : 'todos';
+    const tamPag = 25;
+
+    const filtrados = rfPred.datos.filter(d => {
+        const est = d.estado || estadoRentabilidad(Number(d.variacion || 0));
+        if (estFiltro !== 'todos' && est.clase !== estFiltro) return false;
+        if (q) {
+            const nom = (d.producto || '').toLowerCase();
+            const cat = (d.categoria || '').toLowerCase();
+            if (!nom.includes(q) && !cat.includes(q)) return false;
+        }
+        return true;
+    });
+
+    const total = filtrados.length;
+    const totalPags = Math.max(1, Math.ceil(total / tamPag));
+    if (rfPaginaActual > totalPags) rfPaginaActual = totalPags;
+    if (rfPaginaActual < 1) rfPaginaActual = 1;
+
+    if (!total) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Sin productos que coincidan con el filtro.</td></tr>';
+        if (pagBox) pagBox.innerHTML = '';
+        return;
+    }
+
+    const inicio = (rfPaginaActual - 1) * tamPag;
+    const fin = Math.min(inicio + tamPag, total);
+    const pagina = filtrados.slice(inicio, fin);
+
+    tbody.innerHTML = pagina.map(d => {
+        const est = d.estado || estadoRentabilidad(Number(d.variacion || 0));
+        const itemImg = { nombre: d.producto, foto: d.foto || '', icono: d.icono || '📦' };
+        return `
+        <tr>
+            <td>${renderImagenProducto(itemImg, true)}<b>${esc(d.producto)}</b></td>
+            <td>${esc(d.categoria || nombreCategoria(d.producto))}</td>
+            <td class="num">${fmt(d.actual)}</td>
+            <td class="num">${fmt(d.futuro)}</td>
+            <td class="num ${d.variacion >= 0 ? 'rm-pos' : 'rm-neg'}">${d.variacion >= 0 ? '+' : ''}${fmt(d.variacion)}%</td>
+            <td class="num">${fmt(d.ventas)}</td>
+            <td><span class="rm-badge ${est.clase}">${est.texto}</span></td>
+        </tr>`;
+    }).join('');
+
+    if (pagBox) {
+        pagBox.innerHTML = `
+            <span class="hint" style="margin:0;">Mostrando <strong>${(inicio + 1).toLocaleString('es-PE')}–${fin.toLocaleString('es-PE')}</strong> de <strong>${total.toLocaleString('es-PE')}</strong> SKUs proyectados.</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" class="btn-sec" id="rfPagPrev" ${rfPaginaActual <= 1 ? 'disabled' : ''}>← Anterior</button>
+                <span style="font-size:12.5px;font-weight:700;color:var(--text-main);">Página ${rfPaginaActual} de ${totalPags}</span>
+                <button type="button" class="btn-sec" id="rfPagNext" ${rfPaginaActual >= totalPags ? 'disabled' : ''}>Siguiente →</button>
+            </div>
+        `;
+        if ($('rfPagPrev')) $('rfPagPrev').onclick = () => { rfPaginaActual--; renderizarTablaFuturoPaginada(); };
+        if ($('rfPagNext')) $('rfPagNext').onclick = () => { rfPaginaActual++; renderizarTablaFuturoPaginada(); };
+    }
+}
+
+function renderizarTablaCmpPaginada() {
+    const tbody = $('rfTablaCmp');
+    const pagBox = $('rfCmpPaginacion');
+    if (!tbody) return;
+    const tamPag = 25;
+    const total = rfCmpFilas.length;
+    const totalPags = Math.max(1, Math.ceil(total / tamPag));
+    if (rfCmpPaginaActual > totalPags) rfCmpPaginaActual = totalPags;
+    if (rfCmpPaginaActual < 1) rfCmpPaginaActual = 1;
+
+    const inicio = (rfCmpPaginaActual - 1) * tamPag;
+    const fin = Math.min(inicio + tamPag, total);
+    const pagina = rfCmpFilas.slice(inicio, fin);
+
+    tbody.innerHTML = pagina.map(f => `
+        <tr>
+            <td>${renderImagenProducto({ nombre: f.producto, foto: f.foto || '', icono: f.icono || '📦' }, true)}<b>${esc(f.producto)}</b></td>
+            <td class="num">${fmt(f.pred)}</td>
+            <td class="num">${fmt(f.real)}</td>
+            <td class="num ${f.dif >= 0 ? 'rm-pos' : 'rm-neg'}">${f.dif >= 0 ? '▲ +' : '▼ '}${fmt(f.dif)}</td>
+            <td class="num ${f.pct >= 0 ? 'rm-pos' : 'rm-neg'}">${f.pct >= 0 ? '+' : ''}${fmt(f.pct)}%</td>
+        </tr>`).join('');
+
+    if (pagBox) {
+        pagBox.innerHTML = `
+            <span class="hint" style="margin:0;">Mostrando <strong>${(inicio + 1).toLocaleString('es-PE')}–${fin.toLocaleString('es-PE')}</strong> de <strong>${total.toLocaleString('es-PE')}</strong> productos comparados.</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" class="btn-sec" id="rfCmpPrev" ${rfCmpPaginaActual <= 1 ? 'disabled' : ''}>← Anterior</button>
+                <span style="font-size:12.5px;font-weight:700;color:var(--text-main);">Página ${rfCmpPaginaActual} de ${totalPags}</span>
+                <button type="button" class="btn-sec" id="rfCmpNext" ${rfCmpPaginaActual >= totalPags ? 'disabled' : ''}>Siguiente →</button>
+            </div>
+        `;
+        if ($('rfCmpPrev')) $('rfCmpPrev').onclick = () => { rfCmpPaginaActual--; renderizarTablaCmpPaginada(); };
+        if ($('rfCmpNext')) $('rfCmpNext').onclick = () => { rfCmpPaginaActual++; renderizarTablaCmpPaginada(); };
+    }
+}
+
+// BOTÓN 1: genera o recupera el reporte de la fecha futura elegida con el Motor Jerárquico 3FN
 async function rfGenerar() {
     const btn = $('rfBtnGenerar'), err = $('rfError'), cargando = $('rfCargando');
     err.style.display = 'none';
     btn.disabled = true;
     cargando.style.display = 'block';
-    cargando.textContent = 'Consultando Base de Datos y Red Neuronal... ⏳';
+    cargando.textContent = 'Calculando proyección jerárquica en Supabase... ⏳';
 
     try {
         const anio = Number($('rfAnio').value), mes = Number($('rfMes').value);
         const usuarioSesion = (typeof sesionUsuario !== 'undefined' && sesionUsuario.usuario) ? sesionUsuario.usuario : 'analista';
 
-        // 1. Consultar a la API si ya existe en Supabase o generar nueva con Red Neuronal Keras
         const resp = await fetch(`/api/reporte_mensual/predecir_futuro?anio=${anio}&mes=${mes}&usuario=${encodeURIComponent(usuarioSesion)}`);
         if (!resp.ok) throw new Error('Servidor retornó error HTTP ' + resp.status);
         const res = await resp.json();
         if (!res.success) throw new Error(res.message || 'No se pudo generar la predicción.');
 
-        // 2. Cargar historial de la BD si aún no se cargó (necesario para el botón Comparar)
-        if (!rfHistorial) {
-            try { await rfCargarHistorial(); } catch (e) { console.warn('Aviso cargando historial real:', e); }
-        }
+        const datos = (res.datos || []).map(d => ({
+            ...d,
+            estado: estadoRentabilidad(Number(d.variacion || 0))
+        })).sort((a, b) => Number(b.ventas || 0) - Number(a.ventas || 0));
 
-        const datos = res.datos || [];
         const total = Number(res.total || 0);
         const margen = Number(res.margen || 0);
         rfPred = {
@@ -5248,45 +5689,36 @@ async function rfGenerar() {
             origen: res.origen,
             mensaje: res.mensaje
         };
+        window.__rfPredActual = rfPred;
 
         $('rfFecha').textContent = res.nombre_mes || (NOMBRES_MES[mes - 1] + ' ' + anio);
         $('rfVentaTotal').textContent = 'S/. ' + fmt(total);
         $('rfMargen').textContent = (margen >= 0 ? '+' : '') + fmt(margen) + '%';
         $('rfMargenCard').style.setProperty('--accent', margen >= 0 ? '#10b981' : '#dc2626');
 
-        const peor = datos.reduce((a, b) => (b.variacion < a.variacion ? b : a), datos[0] || { producto: '--', variacion: 0 });
+        const peor = res.riesgo_destacado || datos.reduce((a, b) => (b.variacion < a.variacion ? b : a), datos[0] || { producto: '--', variacion: 0, ventas: 0 });
         $('rfRiesgo').textContent = peor.producto;
-        $('rfRiesgoDet').textContent = 'Variación proyectada: ' + fmt(peor.variacion) + '%';
+        $('rfRiesgoDet').textContent = `Variación proyectada: ${Number(peor.variacion) >= 0 ? '+' : ''}${fmt(peor.variacion)}%`;
 
-        // Badge indicador de persistencia / reutilización
         const badgeBox = $('rfBadgeOrigen');
         if (badgeBox) {
             if (res.reutilizado) {
                 badgeBox.className = 'rf-cache-badge reutilizado';
-                badgeBox.innerHTML = '⚡ <b>Reporte reutilizado de la Base de Datos</b> (PostgreSQL Supabase · 0 ms de reproceso)';
+                badgeBox.innerHTML = '⚡ <b>Reporte reutilizado de la Base de Datos</b> (PostgreSQL Supabase)';
                 badgeBox.style.display = 'inline-flex';
             } else {
                 badgeBox.className = 'rf-cache-badge nuevo';
-                badgeBox.innerHTML = '🧠 <b>Nueva predicción con Red Neuronal Keras (DNN)</b> guardada en Base de Datos';
+                badgeBox.innerHTML = '🧠 <b>Nueva proyección jerárquica</b> guardada en REPORTES_MENSUALES_PREDICHOS';
                 badgeBox.style.display = 'inline-flex';
             }
         }
 
-        // Renderizado de la tabla de productos
-        $('rfTabla').innerHTML = datos.map(d => `
-            <tr>
-                <td><b>${iconoMini(d.producto)} ${esc(d.producto)}</b></td>
-                <td>${nombreCategoria(d.producto)}</td>
-                <td class="num">${fmt(d.actual)}</td>
-                <td class="num">${fmt(d.futuro)}</td>
-                <td class="num ${d.variacion >= 0 ? 'rm-pos' : 'rm-neg'}">${d.variacion >= 0 ? '+' : ''}${fmt(d.variacion)}%</td>
-                <td class="num">${fmt(d.ventas)}</td>
-                <td><span class="rm-badge ${d.estado ? d.estado.clase : 'neutro'}">${d.estado ? d.estado.texto : '⚪ Neutro'}</span></td>
-            </tr>`).join('');
+        rfPaginaActual = 1;
+        renderizarTablaFuturoPaginada();
 
         $('rfResultado').style.display = 'block';
         $('rfComparacion').style.display = 'none';
-        $('rfBtnAbrirCmp').disabled = false;          // Habilitar botón Comparar
+        $('rfBtnAbrirCmp').disabled = false;
         $('rfModalPred').classList.remove('open');
         $('rfResultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
@@ -5305,66 +5737,85 @@ function rfPonerBadge(id, esMayor, esIgual) {
     b.textContent = esIgual ? '= Igual' : esMayor ? '▲ Mayor venta' : '▼ Menor venta';
 }
 
-// BOTÓN 2: compara la predicción contra un mes guardado en la BD
-function rfComparar() {
+// BOTÓN 2: compara la predicción contra 1 mes histórico específico (1 sola petición rápida al backend)
+async function rfComparar() {
     if (!rfPred) return;
-    if (!rfHistorial) {
-        alert('Cargando el historial de meses de la base de datos para la comparación, por favor espera un momento...');
-        return;
+    const btn = $('rfBtnComparar');
+    const claveHist = $('rfMesGuardado').value;
+    if (!claveHist) return;
+    const [aStr, mStr] = claveHist.split('-');
+    const a = Number(aStr), m = Number(mStr);
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Comparando...'; }
+    try {
+        const resp = await fetch('/api/reporte_mensual?mes=' + encodeURIComponent(claveHist));
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const dHist = await resp.json();
+        const prodsHist = Array.isArray(dHist) ? dHist : (dHist.productos || []);
+        const mapaHist = new Map(prodsHist.map(p => [p.producto, Number(p.ventas_mes || 0)]));
+
+        const filas = rfPred.datos.map(d => {
+            const real = mapaHist.get(d.producto) || 0;
+            const dif = Number(d.ventas || 0) - real;
+            return {
+                producto: d.producto,
+                foto: d.foto || '',
+                icono: d.icono || '📦',
+                pred: Number(d.ventas || 0),
+                real,
+                dif,
+                pct: real > 0 ? (dif / real) * 100 : 0
+            };
+        }).sort((x, y) => Math.max(y.pred, y.real) - Math.max(x.pred, x.real));
+
+        const totPred = rfPred.total;
+        const totReal = (dHist && dHist.total_ventas != null) ? Number(dHist.total_ventas) : filas.reduce((s, f) => s + f.real, 0);
+        const difTot = totPred - totReal;
+        const pctTot = totReal ? (difTot / totReal) * 100 : 0;
+        const igual = Math.abs(difTot) < 0.005;
+        const margReal = (dHist && dHist.margen_lineal_pct != null)
+            ? Number(dHist.margen_lineal_pct)
+            : Number((dHist && dHist.margen_ponderado_pct) || 0);
+
+        $('rfCmpTitPred').textContent = NOMBRES_MES[rfPred.mes - 1] + ' ' + rfPred.anio;
+        $('rfCmpTotPred').textContent = 'S/. ' + fmt(totPred);
+        $('rfCmpMargPred').textContent = (rfPred.margen >= 0 ? '+' : '') + fmt(rfPred.margen) + '%';
+        $('rfCmpTitReal').textContent = NOMBRES_MES[m - 1] + ' ' + a;
+        $('rfCmpTotReal').textContent = 'S/. ' + fmt(totReal);
+        $('rfCmpMargReal').textContent = (margReal >= 0 ? '+' : '') + fmt(margReal) + '%';
+        $('rfCmpDif').innerHTML = (igual ? '=' : difTot > 0 ? '▲ +' : '▼ ') + 'S/. ' + fmt(difTot) +
+            '<br>(' + (pctTot >= 0 ? '+' : '') + fmt(pctTot) + '%)';
+        rfPonerBadge('rfCmpBadgePred', totPred > totReal, igual);
+        rfPonerBadge('rfCmpBadgeReal', totReal > totPred, igual);
+        $('rfLadoPred').classList.toggle('ganador', !igual && totPred > totReal);
+        $('rfLadoReal').classList.toggle('ganador', !igual && totReal > totPred);
+
+        rfCmpFilas = filas;
+        rfCmpPaginaActual = 1;
+        renderizarTablaCmpPaginada();
+
+        $('rfComparacion').style.display = 'block';
+        $('rfModalCmp').classList.remove('open');
+        $('rfComparacion').scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+        // Top 15 productos en la gráfica para mantenerla legible y fluida
+        const top15 = filas.slice(0, 15);
+        dibujar('rfChartCmp', {
+            type: 'bar',
+            data: {
+                labels: top15.map(f => f.producto.length > 26 ? f.producto.slice(0, 25) + '…' : f.producto),
+                datasets: [
+                    { label: 'Predicción ' + NOMBRES_MES[rfPred.mes - 1] + ' ' + rfPred.anio, data: top15.map(f => f.pred), backgroundColor: '#7c3aed', borderRadius: 6 },
+                    { label: 'Real ' + NOMBRES_MES[m - 1] + ' ' + a, data: top15.map(f => f.real), backgroundColor: '#0284c7', borderRadius: 6 }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    } catch (err) {
+        alert('Error ejecutando comparativa: ' + err.message);
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Ejecutar Comparativa'; }
     }
-    const h = rfHistorial;
-    const idx = h.meses.findIndex(({ a, m }) => rfClave(a, m) === $('rfMesGuardado').value);
-    if (idx < 0) return;
-    const { a, m } = h.meses[idx];
-
-    const filas = rfPred.datos.map(d => {
-        const prodHist = h.productos ? h.productos[d.producto] : null;
-        const real = (prodHist && prodHist.ventas && Number(prodHist.ventas[idx])) || 0;
-        const dif = d.ventas - real;
-        return { producto: d.producto, pred: d.ventas, real, dif, pct: real ? (dif / real) * 100 : 0 };
-    });
-    const totPred = rfPred.total;
-    const totReal = filas.reduce((s, f) => s + f.real, 0);
-    const difTot = totPred - totReal;
-    const pctTot = totReal ? (difTot / totReal) * 100 : 0;
-    const igual = Math.abs(difTot) < 0.005;
-    const margReal = rfMargenMes(h, idx);
-
-    // Lado izquierdo: predicción | centro: VS | lado derecho: mes guardado
-    $('rfCmpTitPred').textContent = NOMBRES_MES[rfPred.mes - 1] + ' ' + rfPred.anio;
-    $('rfCmpTotPred').textContent = 'S/. ' + fmt(totPred);
-    $('rfCmpMargPred').textContent = (rfPred.margen >= 0 ? '+' : '') + fmt(rfPred.margen) + '%';
-    $('rfCmpTitReal').textContent = NOMBRES_MES[m - 1] + ' ' + a;
-    $('rfCmpTotReal').textContent = 'S/. ' + fmt(totReal);
-    $('rfCmpMargReal').textContent = (margReal >= 0 ? '+' : '') + fmt(margReal) + '%';
-    $('rfCmpDif').innerHTML = (igual ? '=' : difTot > 0 ? '▲ +' : '▼ ') + 'S/. ' + fmt(difTot) +
-        '<br>(' + (pctTot >= 0 ? '+' : '') + fmt(pctTot) + '%)';
-    rfPonerBadge('rfCmpBadgePred', totPred > totReal, igual);
-    rfPonerBadge('rfCmpBadgeReal', totReal > totPred, igual);
-    $('rfLadoPred').classList.toggle('ganador', !igual && totPred > totReal);
-    $('rfLadoReal').classList.toggle('ganador', !igual && totReal > totPred);
-
-    $('rfTablaCmp').innerHTML = filas.map(f => `
-        <tr>
-            <td><b>${iconoMini(f.producto)} ${esc(f.producto)}</b></td>
-            <td class="num">${fmt(f.pred)}</td>
-            <td class="num">${fmt(f.real)}</td>
-            <td class="num ${f.dif >= 0 ? 'rm-pos' : 'rm-neg'}">${f.dif >= 0 ? '▲ +' : '▼ '}${fmt(f.dif)}</td>
-            <td class="num ${f.pct >= 0 ? 'rm-pos' : 'rm-neg'}">${f.pct >= 0 ? '+' : ''}${fmt(f.pct)}%</td>
-        </tr>`).join('');
-
-    $('rfComparacion').style.display = 'block';
-    $('rfModalCmp').classList.remove('open');
-    $('rfComparacion').scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-    dibujar('rfChartCmp', {
-        type: 'bar',
-        data: { labels: filas.map(f => f.producto), datasets: [
-            { label: 'Predicción ' + NOMBRES_MES[rfPred.mes - 1] + ' ' + rfPred.anio, data: filas.map(f => f.pred), backgroundColor: '#7c3aed', borderRadius: 6 },
-            { label: 'Guardado ' + NOMBRES_MES[m - 1] + ' ' + a, data: filas.map(f => f.real), backgroundColor: '#0284c7', borderRadius: 6 }
-        ] },
-        options: { responsive: true, maintainAspectRatio: false }
-    });
 }
         
         // Cuando eliges un mes en el selector, carga su reporte
@@ -7264,27 +7715,56 @@ function rfComparar() {
         }
 
         function descargarMes() {
-            const filas = filasTabla("tablaReporte");
+            const lista = (window.__rmDatosFiltrados && window.__rmDatosFiltrados.length)
+                ? window.__rmDatosFiltrados
+                : (window.__rmDatosActuales || []);
+            const filas = lista.length
+                ? lista.map(d => [
+                    d.producto,
+                    d.categoria || "Catálogo",
+                    Number(d.actual || 0).toFixed(2),
+                    Number(d.futuro || 0).toFixed(2),
+                    (Number(d.variacion || 0) >= 0 ? "+" : "") + Number(d.variacion || 0).toFixed(2) + "%",
+                    Number(d.ventas || 0).toFixed(2),
+                    d.estado ? d.estado.texto : "Neutro"
+                ])
+                : filasTabla("tablaReporte");
             if (!filas.length) { aviso("Primero elige un mes para generar el reporte."); return; }
             const sel = el("selectMesReporte");
             const mes = sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent.trim() : "mes";
             const todo = [
                 ["Reporte mensual", mes], ["Venta total del mes", texto("rmVentaTotal")],
-                ["Margen promedio proyectado", texto("rmMargen")], ["Producto con mayor riesgo", texto("rmRiesgo")], [],
+                ["Margen lineal proyectado", texto("rmMargen")], ["Ecuación regresión", texto("rmMargenDetalle")],
+                ["Producto con mayor riesgo", texto("rmRiesgo")], ["Total productos exportados", filas.length], [],
                 cabeceras("tablaReporte"), ...filas,
             ];
             descargar("reporte_mensual_" + mes.toLowerCase().replace(/[^a-z0-9]+/g, "_") + ".csv", todo);
+            aviso("CSV generado con " + filas.length.toLocaleString("es-PE") + " productos.");
         }
         function descargarFuturo() {
             const caja = el("rfResultado");
-            const filas = filasTabla("rfTabla");
-            if (!caja || caja.style.display === "none" || !filas.length) { aviso("Primero usa 'Predecir reporte futuro' y genera el reporte."); return; }
+            const pred = window.__rfPredActual;
+            const lista = (pred && Array.isArray(pred.datos)) ? pred.datos : [];
+            const filas = lista.length
+                ? lista.map(d => [
+                    d.producto,
+                    d.categoria || "Catálogo",
+                    Number(d.actual || 0).toFixed(2),
+                    Number(d.futuro || 0).toFixed(2),
+                    (Number(d.variacion || 0) >= 0 ? "+" : "") + Number(d.variacion || 0).toFixed(2) + "%",
+                    Number(d.ventas || 0).toFixed(2),
+                    d.estado ? d.estado.texto : "Neutro"
+                ])
+                : filasTabla("rfTabla");
+            if (!caja || caja.style.display === "none" || !filas.length) { aviso("Primero usa 'Proyectar Mes Futuro' y genera el reporte."); return; }
             const todo = [
                 ["Reporte futuro (predicción)", texto("rfFecha")], ["Venta total proyectada", texto("rfVentaTotal")],
-                ["Margen promedio proyectado", texto("rfMargen")], ["Producto con mayor riesgo", texto("rfRiesgo")], [],
+                ["Margen promedio proyectado", texto("rfMargen")], ["Producto con mayor riesgo", texto("rfRiesgo")],
+                ["Total productos exportados", filas.length], [],
                 cabeceras("rfTabla"), ...filas,
             ];
             descargar("reporte_futuro_" + texto("rfFecha").toLowerCase().replace(/[^a-z0-9]+/g, "_") + ".csv", todo);
+            aviso("CSV futuro generado con " + filas.length.toLocaleString("es-PE") + " productos.");
         }
 
         document.addEventListener("DOMContentLoaded", () => {
