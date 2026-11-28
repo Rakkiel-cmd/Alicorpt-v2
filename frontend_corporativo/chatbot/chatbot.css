@@ -169,3 +169,18 @@ html.dark-mode .ach-analista, body.dark-mode .ach-analista, [data-theme="dark"] 
 .ach-toast.urgente .ach-t-ico { background: #fee2e2; color: #b91c1c; }
 .ach-burbuja { white-space: normal; }
 .ach-msg { max-width: 94%; }
+
+/* ---------- Flujo de navegación: Menú / Atrás / Limpiar + migas ---------- */
+.ach-nav { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-top: 1px solid var(--ach-border); background: var(--ach-surface); }
+.ach-nav[hidden] { display: none !important; }
+.ach-nav-btn { border: 1px solid var(--ach-border); background: var(--ach-bg); color: var(--ach-text); font: inherit; font-size: 12px; font-weight: 700;
+  padding: 5px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; transition: background .15s, opacity .15s; }
+.ach-nav-btn:hover:not(:disabled) { background: var(--ach-accent-soft); border-color: var(--ach-accent); }
+.ach-nav-btn:disabled { opacity: .4; cursor: default; }
+.ach-nav-limpiar { margin-left: auto; color: var(--ach-muted); font-weight: 600; }
+.ach-migas { flex: 1; min-width: 0; font-size: 11.5px; color: var(--ach-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ach-nav-limpiar + .ach-migas { display: none; }
+.ach-chip-menu { font-weight: 800; }
+.ach-cliente .ach-nav-btn { border-radius: 999px; }
+.ach-admin .ach-nav-btn { border-radius: 6px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 11px; }
+.ach-chips { padding-top: 8px; }

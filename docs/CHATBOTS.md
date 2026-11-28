@@ -51,3 +51,9 @@
 ### Archivos nuevos
 `chatbot_asistente/`: `GuiaDashboard`, `AyudaDashboard`, `ContextoPantalla`, `Num`, `Tiempo`, `EsquemaComunicacion`, `UsuarioChat`, `AnunciosService`, `DegradacionService`, `SoporteInternoService`, `EquipoComunicacionController`.
 `frontend_corporativo/chatbot/`: `anuncios_equipo.js`, `degradacion_roles.js`.
+
+---
+## Versión 2.1 — flujo de navegación y chat desde el directorio
+- **Navegación en los tres chatbots**: menú principal por categorías (con submenús), barra con **🏠 Menú**, **← Atrás**, migas de pan («Menú › Mis tickets › …») y **↺ Limpiar**. Cada paso se apila, así que se puede retroceder cuantas veces se quiera; una respuesta sin botones conserva el submenú actual. Los menús se definen en `chatbot_cliente.js` y `chatbot_dashboard.js` (propiedad `menu`).
+- **Directorio de colaboradores** (Administración y Gestión de Equipo → «Acciones ▾»): nueva opción **💬 Enviar mensaje (chat)** en cada analista activo. Abre el Centro de mando directamente en la conversación con esa persona (`GET /api/chatbot/hilo/resolver`). No aparece para superadmin ni para cuentas suspendidas.
+- Cliente: «Tengo una duda» también lleva al formulario de Contacto.

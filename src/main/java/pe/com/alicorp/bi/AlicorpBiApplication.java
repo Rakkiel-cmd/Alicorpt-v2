@@ -24,7 +24,6 @@ import pe.com.alicorp.bi.modulos.dashboard_prediccion.ServicioRedNeuronalDL4J;
 import pe.com.alicorp.bi.modulos.estrategia_comercial.RecomendadorController;
 import pe.com.alicorp.bi.modulos.tienda_buscador_ia.ServicioBuscadorIA;
 import pe.com.alicorp.bi.modulos.tienda_buscador_ia.TiendaBuscadorController;
-import pe.com.alicorp.bi.modulos.tienda_clientes.ClientesTiendaController;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -68,13 +67,6 @@ public class AlicorpBiApplication {
             "/api/tienda/metricas/reiniciar",
             "/api/tienda/comprar",
             "/api/tienda/pedido",
-            "/api/tienda/pagos",
-            "/api/cliente/registro",
-            "/api/cliente/login",
-            "/api/cliente/logout",
-            "/api/cliente/me",
-            "/api/cliente/pedidos",
-            "/api/cliente/perfil-ia",
             "/api/contacto",
             "/api/fallas_web/reportar",
             "/api/chatbot/cliente"
@@ -194,7 +186,6 @@ public class AlicorpBiApplication {
         // 4. Registrar controladores REST por módulo web
         AccesoBiometriaController.registrar(app, motorBiometria, motorSeguridad, servicioEquipo);
         TiendaBuscadorController.registrar(app, servicioBuscadorIA);
-        ClientesTiendaController.registrar(app, DatabaseConfig.getDataSource());
         DashboardAnaliticaController.registrar(app, motorDl4j, motorSmile);
         RecomendadorController.registrar(app, motorSeguridad);
         ContactoSoporteController.registrar(app);

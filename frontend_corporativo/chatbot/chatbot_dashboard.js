@@ -139,7 +139,12 @@
             rol: 'analista', endpoint: '/api/chatbot/analista', titulo: 'Asistente de tickets', subtitulo: 'Estado en tiempo real',
             icono: 'ticket', placeholder: 'Pregunta por tickets o resultados…', voz: false, recordarAbierto: true,
             bienvenida: 'Hola' + (ctx.nombre ? ', ' + String(ctx.nombre).split(' ')[0] : '') + '. Te informo cuántos tickets quedan y cuántos resolviste, te explico cada pantalla del dashboard con tus resultados, te aviso de los anuncios del equipo y puedo conectarte con un Super Admin. Toca una opción o escríbeme.',
-            chips: ctx.chips_analista || [],
+            menu: [
+                { titulo: '🎫 Mis tickets', items: ['¿Cuántos tickets pendientes hay?', '¿Cuántos he resuelto hoy?', 'Ver tickets más antiguos', { etiqueta: '🎫 Ir a Incidencias', accion: 'vista', valor: 'incidencias' }] },
+                { titulo: '📊 Entender el dashboard', items: ['Explícame esta pantalla', 'Guíame por el dashboard', '¿Qué pestañas puedo usar?', '¿Qué es el R²?', '¿Qué es K-Means?', '¿Qué es la desviación estándar?'] },
+                { etiqueta: '📢 Ver anuncios del equipo', mensaje: 'Ver anuncios' },
+                { etiqueta: '💬 Hablar con un superadmin', accion: 'hilo', valor: '' }
+            ],
             cuerpo: (mensaje, estado) => { const p = capturarPantalla(); return { mensaje, usuario, vista: p.vista, contexto: { datos: p.datos, graficos: p.graficos, tablas: p.tablas }, tema: (estado && estado.tema) || '' }; },
             onAccion: (accion, valor) => {
                 if (accion === 'vista') return irAVista(valor);
@@ -224,11 +229,27 @@
             });
         }
 
+        // Lo usa el menú «Acciones ▾» del directorio de colaboradores («💬 Enviar mensaje»)
+        window.AlicorpAsistente = {
+            abrirChatCon: async (usuarioAnalista, nombre) => {
+                const r = await json('/api/chatbot/hilo/resolver' + q('&analista=' + encodeURIComponent(usuarioAnalista))).catch(() => null);
+                const d = r && r.datos;
+                if (!r || !r.ok || !d || !d.success) { toast((d && d.message) || 'No se pudo abrir el chat con ese colaborador.', 'Centro de mando', null, { tema: 'ach-admin', icono: 'radar' }); return; }
+                chat.abrir();
+                abrirConversacion(d.id_hilo, d.nombre || nombre || usuarioAnalista);
+            }
+        };
+
         chat = AlicorpChat.crear({
             rol: 'admin', endpoint: '/api/chatbot/admin', titulo: 'Centro de mando', subtitulo: 'Resumen del equipo',
             icono: 'radar', placeholder: 'Consulta: resumen, latidos, llaves…', voz: false, recordarAbierto: true,
             bienvenida: 'Centro de mando listo. Resumo el día, el último latido y el avance de cada analista, las aprobaciones pendientes (llave y degradaciones), los anuncios y los mensajes de analistas; y te explico cada pantalla del dashboard. Consulto y resumo; las acciones las haces tú en cada pestaña.',
-            chips: ctx.chips_admin || [],
+            menu: [
+                { titulo: '📋 Resumen y alertas', items: ['Resumen de hoy', 'Alertas pendientes', 'Avance de los analistas', 'Último latido del equipo'] },
+                { titulo: '✅ Aprobaciones', items: ['Aprobaciones pendientes', { etiqueta: '🔐 Ir a Seguridad', accion: 'vista', valor: 'seguridad#tablaDegradacion' }] },
+                { titulo: '💬 Equipo analista', items: ['Mensajes de analistas', 'Anuncios publicados', { etiqueta: '👥 Ir a Gestión de Equipo', accion: 'vista', valor: 'administracion' }] },
+                { titulo: '📊 Entender el dashboard', items: ['Explícame esta pantalla', 'Guíame por el dashboard', '¿Qué pestañas puedo usar?', '¿Qué es el R²?'] }
+            ],
             cuerpo: (mensaje, estado) => { const p = capturarPantalla(); return { mensaje, usuario, vista: p.vista, contexto: { datos: p.datos, graficos: p.graficos, tablas: p.tablas }, tema: (estado && estado.tema) || '' }; },
             onAccion: (accion, valor) => {
                 if (accion === 'vista') return irAVista(valor);

@@ -116,6 +116,22 @@ public final class EquipoComunicacionController {
             ctx.json(Map.of("success", true, "hilos", soporte.hilos()));
         });
 
+        // El superadmin inicia/retoma la conversación con un analista desde el directorio de colaboradores
+        app.get("/api/chatbot/hilo/resolver", ctx -> {
+            Map<String, Object> perfil = UsuarioChat.perfilActivo(ctx, seguridad, ctx.queryParam("usuario"));
+            if (!UsuarioChat.esSuper(perfil)) { denegar(ctx, 403, "Exclusivo para Super Administradores."); return; }
+            String objetivo = ctx.queryParam("analista") == null ? "" : ctx.queryParam("analista").trim();
+            Map<String, Object> analista = objetivo.isEmpty() ? null : seguridad.obtenerPerfilUsuario3FN(objetivo);
+            if (analista == null) { denegar(ctx, 404, "El colaborador no existe."); return; }
+            if (UsuarioChat.esSuper(analista)) { denegar(ctx, 400, "El chat es entre un analista y un Super Admin; elige a un analista."); return; }
+            if (!"activo".equalsIgnoreCase(String.valueOf(analista.get("estado")))) { denegar(ctx, 400, "La cuenta de @" + analista.get("usuario") + " está suspendida y no puede leer mensajes."); return; }
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("success", true);
+            r.put("id_hilo", UsuarioChat.idAdmin(analista));
+            r.put("nombre", analista.get("nombre_completo"));
+            ctx.json(r);
+        });
+
         app.get("/api/chatbot/hilo/mensajes", ctx -> {
             Map<String, Object> perfil = UsuarioChat.perfilActivo(ctx, seguridad, ctx.queryParam("usuario"));
             if (perfil == null) { denegar(ctx, 401, "Sin sesión activa."); return; }

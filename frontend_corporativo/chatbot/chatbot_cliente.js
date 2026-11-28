@@ -12,8 +12,12 @@
             lanzadorTexto: '¿Te ayudo?',
             placeholder: 'Escribe un producto o tu duda…',
             voz: true,
-            bienvenida: '¡Hola! 👋 Soy el asistente de la tienda. Puedo decirte si hay stock de un producto, su precio, llevarte a él, ayudarte con tu pedido o enviarte al formulario de quejas y sugerencias. Toca una opción o escríbeme.\n\nPuedes pulsar 🔊 en cualquier respuesta para escucharla, o activar la lectura automática arriba.',
-            chips: ['¿Hay aceite en stock?', 'Ver productos recomendados', '¿Cómo compro?', 'Consultar mi pedido', 'Tengo una queja', 'Quiero dar una sugerencia'],
+            bienvenida: '¡Hola! 👋 Soy el asistente de la tienda. Puedo decirte si hay stock de un producto, su precio, llevarte a él, ayudarte con tu pedido o enviarte al formulario de quejas y sugerencias. Elige una opción del menú o escríbeme. Con **← Atrás** y **🏠 Menú** puedes volver cuando quieras.\n\nPuedes pulsar 🔊 en cualquier respuesta para escucharla, o activar la lectura automática arriba.',
+            menu: [
+                { titulo: '🛒 Productos', items: ['¿Hay aceite en stock?', 'Ver productos recomendados', 'Ver categorías', '¿Qué tiendas hay?'] },
+                { titulo: '📦 Mi pedido y mi compra', items: ['Consultar mi pedido', '¿Cómo compro?', { etiqueta: '🛒 Abrir mi carrito', accion: 'click', valor: '#btnCarrito' }] },
+                { titulo: '✉️ Quejas y sugerencias', items: ['Tengo una queja', 'Quiero dar una sugerencia', 'Tengo una duda'] }
+            ],
             recordarAbierto: false
         });
     }

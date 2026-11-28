@@ -64,6 +64,12 @@
                 '</header>' +
                 '<div class="ach-msgs" aria-live="polite"></div>' +
                 '<div class="ach-msgs ach-conv" aria-live="polite" hidden></div>' +
+                '<div class="ach-nav">' +
+                    '<button type="button" class="ach-nav-btn" data-nav="inicio" title="Volver al menú principal">🏠 Menú</button>' +
+                    '<button type="button" class="ach-nav-btn" data-nav="atras" title="Volver al paso anterior">← Atrás</button>' +
+                    '<span class="ach-migas"></span>' +
+                    '<button type="button" class="ach-nav-btn ach-nav-limpiar" data-nav="limpiar" title="Borrar la conversación y empezar de nuevo">↺ Limpiar</button>' +
+                '</div>' +
                 '<div class="ach-chips"></div>' +
                 '<form class="ach-form" autocomplete="off">' +
                     '<input type="text" maxlength="300" placeholder="' + esc(o.placeholder || 'Escribe tu mensaje…') + '" aria-label="Mensaje">' +
@@ -73,7 +79,8 @@
         document.body.appendChild(raiz);
 
         const $ = (s) => raiz.querySelector(s);
-        const lanzador = $('.ach-lanzador'), msgs = $('.ach-msgs'), chips = $('.ach-chips'), form = $('.ach-form');
+        const lanzador = $('.ach-lanzador'), msgs = $('.ach-msgs'), chips = $('.ach-chips'), form = $('.ach-form'), nav = $('.ach-nav');
+        const btnInicio = nav.querySelector('[data-nav=inicio]'), btnAtras = nav.querySelector('[data-nav=atras]'), migas = nav.querySelector('.ach-migas');
         const input = form.querySelector('input'), enviar = form.querySelector('button'), herr = $('.ach-herr');
         const msgsConv = $('.ach-conv'), btnVolver = $('.ach-volver'), tituloEl = $('.ach-tit strong'), subEl = $('.ach-tit small');
         const placeholderOriginal = input.placeholder, tituloOriginal = o.titulo, subOriginal = o.subtitulo || 'En línea';
@@ -172,15 +179,64 @@
             if (leerAuto && r.auto && r.auto.length) setTimeout(() => r.auto.forEach((a) => ejecutar(a.accion, a.valor)), 350);
         }
 
+        // ---- Flujo de navegación: pila de pasos (menú → submenú → respuesta) con «Atrás» y «Menú»
+        let pila = [];
+        const comoChip = (c) => (typeof c === 'string' ? { etiqueta: c, mensaje: c } : c);
+        function chipsRaiz() {
+            if (!o.menu) return (o.chips || []).map(comoChip);
+            return o.menu.map((m, i) => (m.items ? { etiqueta: m.titulo, menu: i } : m));
+        }
+        function chipsSub(i) { return o.menu[i].items.map(comoChip); }
+        const abreviar = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+
         function pintarChips(lista) {
             chips.innerHTML = '';
-            (lista || []).slice(0, 8).forEach((c) => {
-                const etiqueta = typeof c === 'string' ? c : c.etiqueta, mensaje = typeof c === 'string' ? c : c.mensaje;
-                const b = el('button', 'ach-chip', esc(etiqueta)); b.type = 'button';
-                b.addEventListener('click', () => enviarMensaje(mensaje));
+            (lista || []).slice(0, 9).forEach((c0) => {
+                const c = comoChip(c0);
+                const b = el('button', 'ach-chip' + (c.menu != null ? ' ach-chip-menu' : ''), esc(c.etiqueta) + (c.menu != null ? ' ›' : '')); b.type = 'button';
+                b.addEventListener('click', () => {
+                    if (c.menu != null) abrirSubmenu(c.menu);
+                    else if (c.accion) ejecutar(c.accion, c.valor);
+                    else enviarMensaje(c.mensaje || c.etiqueta);
+                });
                 chips.appendChild(b);
             });
         }
+        function refrescarNav() {
+            const cima = pila[pila.length - 1] || { etiqueta: 'Menú', chips: [] };
+            migas.textContent = pila.map((e) => e.etiqueta).join(' › ');
+            btnAtras.disabled = pila.length <= 1;
+            btnInicio.disabled = pila.length <= 1;
+            pintarChips(cima.chips);
+        }
+        function irAlInicio(conNota) {
+            pila = [{ etiqueta: 'Menú', chips: chipsRaiz() }];
+            refrescarNav();
+            if (conNota) notaVoz('— Menú principal: elige una opción —');
+        }
+        function abrirSubmenu(i) {
+            pila.push({ etiqueta: String(o.menu[i].titulo).replace(/^[^\p{L}\p{N}]+/u, ''), chips: chipsSub(i) });
+            refrescarNav();
+        }
+        function volverAtras() {
+            if (pila.length <= 1) return;
+            pila.pop();
+            refrescarNav();
+        }
+        function apilarRespuesta(textoPregunta, chipsRespuesta) {
+            const previos = (pila[pila.length - 1] || { chips: chipsRaiz() }).chips;
+            pila.push({ etiqueta: abreviar(textoPregunta, 22), chips: chipsRespuesta && chipsRespuesta.length ? chipsRespuesta : previos });
+            if (pila.length > 14) pila.splice(1, pila.length - 14);   // se conserva la raíz y los últimos pasos
+            refrescarNav();
+        }
+        function limpiarConversacion() {
+            detenerVoz(); historial = []; persistir(); tema = '';
+            msgs.innerHTML = '';
+            iniciar();
+        }
+        btnInicio.addEventListener('click', () => irAlInicio(true));
+        btnAtras.addEventListener('click', volverAtras);
+        nav.querySelector('[data-nav=limpiar]').addEventListener('click', limpiarConversacion);
 
         // ---- Navegación y acciones (en la misma página cuando se puede)
         function navegar(url) {
@@ -224,7 +280,7 @@
             typing.remove();
             tema = r.tema || '';
             msgBot(r, true); historial.push({ r }); persistir();
-            pintarChips(r.chips && r.chips.length ? r.chips : o.chips);
+            apilarRespuesta(texto, r.chips);
             ocupado = false; enviar.disabled = false; input.focus();
         }
         function persistir() {
@@ -241,13 +297,13 @@
         }
         function cerrar() { raiz.classList.remove('abierto'); guardar('ach_abierto_' + o.rol, '0'); detenerVoz(); detenerSondeo(); }
         function iniciar() {
+            irAlInicio(false);
             if (historial.length) {
                 historial.forEach((h) => { if (h.q) msgUsuario(h.q); else if (h.r) msgBot(h.r, false); });
                 const ultimo = [...historial].reverse().find((h) => h.r);
-                pintarChips(ultimo && ultimo.r.chips && ultimo.r.chips.length ? ultimo.r.chips : o.chips);
+                if (ultimo && ultimo.r.chips && ultimo.r.chips.length) apilarRespuesta('Respuesta', ultimo.r.chips);
             } else {
                 msgBot({ texto: o.bienvenida, chips: [], enlaces: [], acciones: [], productos: [] }, false);
-                pintarChips(o.chips);
             }
         }
 
@@ -285,7 +341,7 @@
         function conversar(cfg) {
             modoConv = cfg; convUltimoId = 0; msgsConv.innerHTML = '';
             raiz.classList.add('ach-en-conv');
-            msgs.hidden = true; chips.hidden = true; msgsConv.hidden = false; btnVolver.hidden = false;
+            msgs.hidden = true; chips.hidden = true; nav.hidden = true; msgsConv.hidden = false; btnVolver.hidden = false;
             tituloEl.textContent = cfg.titulo; subEl.textContent = cfg.subtitulo || '';
             input.placeholder = cfg.placeholder || 'Escribe tu mensaje…';
             if (cfg.intro) { const n = el('div', 'ach-ia', esc(cfg.intro)); n.style.alignSelf = 'center'; n.style.textAlign = 'center'; msgsConv.appendChild(n); }
@@ -294,7 +350,7 @@
         function salirConversacion() {
             const cfg = modoConv; modoConv = null; detenerSondeo();
             raiz.classList.remove('ach-en-conv');
-            msgsConv.hidden = true; msgs.hidden = false; chips.hidden = false; btnVolver.hidden = true;
+            msgsConv.hidden = true; msgs.hidden = false; chips.hidden = false; nav.hidden = false; btnVolver.hidden = true;
             tituloEl.textContent = tituloOriginal; subEl.textContent = subOriginal; input.placeholder = placeholderOriginal;
             if (cfg && cfg.alSalir) cfg.alSalir();
             bajar();
@@ -308,7 +364,7 @@
         window.addEventListener('beforeunload', detenerVoz);
         if (leer('ach_abierto_' + o.rol) === '1' && o.recordarAbierto) abrir();
 
-        return { abrir, cerrar, enviar: enviarMensaje, conversar, salirConversacion, enConversacion: () => !!modoConv, estaAbierto: () => raiz.classList.contains('abierto'), avisar: (n) => { if (!raiz.classList.contains('abierto')) { const pt = lanzador.querySelector('.ach-punto'); pt.textContent = n > 0 ? String(n) : ''; pt.classList.add('on'); } }, raiz, herr };
+        return { abrir, cerrar, enviar: enviarMensaje, irAlInicio: () => irAlInicio(true), conversar, salirConversacion, enConversacion: () => !!modoConv, estaAbierto: () => raiz.classList.contains('abierto'), avisar: (n) => { if (!raiz.classList.contains('abierto')) { const pt = lanzador.querySelector('.ach-punto'); pt.textContent = n > 0 ? String(n) : ''; pt.classList.add('on'); } }, raiz, herr };
     }
 
     window.AlicorpChat = { crear, esc, ICONOS };

@@ -57,7 +57,7 @@ public class ChatbotClienteService {
 
         // 1) Quejas, sugerencias, reclamos y dudas → módulo de Contacto
         if (tiene(norm, "queja*", "reclamo*", "sugerencia*", "sugerir", "sugiero", "denuncia*", "contactar", "contacto",
-                "asesor", "hablar con", "atencion al cliente", "problema*", "molesto", "mala atencion")) {
+                "asesor", "hablar con", "atencion al cliente", "problema*", "molesto", "mala atencion", "duda", "dudas")) {
             return derivarContacto(norm).build();
         }
         // 2) Pedido / carrito
