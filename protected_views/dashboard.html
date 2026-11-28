@@ -1705,61 +1705,77 @@
         <section id="vista-prediccion" class="vista">
             <div class="page-hero">
                 <div class="crumbs">Inicio / <b>Pronóstico Lineal</b></div>
-                <h1>Pronóstico de Ventas</h1>
-                <p>Regresión corporativa, ajuste R² y explicabilidad de variables.</p>
+                <h1>Pronóstico y valor del catálogo</h1>
+                <p>Una lectura sencilla del valor del inventario y de cómo se comporta el modelo.</p>
             </div>
             <div class="contenido">
                 <div class="action-bar">
-                    <p>Modelo predictivo multivariable · 100,000 registros históricos</p>
-                    <button id="btnEjecutar" class="btn-run">Ejecutar Pronóstico</button>
+                    <p><b>¿Qué calcula?</b> Multiplica el precio base por las unidades disponibles para estimar el valor del stock.</p>
+                    <button id="btnEjecutar" class="btn-run">Calcular estimación</button>
                 </div>
-                <p id="statusMsg" class="loading-text">Procesando modelo predictivo...</p>
+                <div class="nota">
+                    <b>Orden de lectura:</b> revisa el resumen, compara categorías y productos y, al final, consulta el ajuste del modelo. <b>No predice ventas futuras por fecha.</b>
+                </div>
+                <p id="statusMsg" class="loading-text">Calculando la estimación del catálogo...</p>
 
                 <div id="results-container">
                     <div class="hero-banner">
-                        <span>Venta Promedio Proyectada</span>
+                        <span>Valor promedio estimado del stock</span>
                         <h2 id="txtPrediccion">S/. --</h2>
-                        <small>Inferencia consolidada · Supabase PostgreSQL</small>
+                        <small>Promedio del precio base por las unidades disponibles</small>
+                    </div>
+                    <div class="bloque" style="margin-top:18px;">
+                        <h2 class="section-title">1. Resumen del catálogo</h2>
+                        <p class="section-sub">Cuántos productos se analizaron, cuánto valen y qué tan distintos son entre sí.</p>
                     </div>
                     <div class="metrics-grid">
-                        <div class="metric-card"><h4>Registros Analizados</h4><p id="txtRegistros">--</p><small>Base transaccional cloud</small></div>
-                        <div class="metric-card" style="--accent: #2563eb;"><h4>Media de Venta</h4><p>S/. <span id="txtMedia">--</span></p></div>
-                        <div class="metric-card" style="--accent: #7c3aed;"><h4>Mediana Histórica</h4><p>S/. <span id="txtMediana">--</span></p></div>
-                        <div class="metric-card" style="--accent: #db2777;"><h4>Desviación Estándar</h4><p id="txtDesviacion">--</p></div>
-                        <div class="metric-card" style="--accent: #8b5cf6;"><h4>Varianza Muestral</h4><p id="txtVarianza">--</p></div>
-                        <div class="metric-card" style="--accent: #059669;"><h4>Prob. Venta &gt; S/. 200</h4><p id="txtProbMeta">--</p></div>
-                        <div class="metric-card" style="--accent: #ea580c;"><h4>Error Cuadrático (MSE)</h4><p id="txtMSE">--</p></div>
-                        <div class="metric-card" style="--accent: #10b981;"><h4>Precisión (R²)</h4><p id="txtR2">--</p></div>
+                        <div class="metric-card"><h4>Productos analizados</h4><p id="txtRegistros">--</p><small>Productos activos del catálogo</small></div>
+                        <div class="metric-card" style="--accent: #2563eb;"><h4>Valor promedio</h4><p>S/. <span id="txtMedia">--</span></p><small>Valor medio del stock por producto</small></div>
+                        <div class="metric-card" style="--accent: #7c3aed;"><h4>Valor central (mediana)</h4><p>S/. <span id="txtMediana">--</span></p><small>La mitad queda arriba y la otra mitad abajo</small></div>
+                        <div class="metric-card" style="--accent: #db2777;"><h4>Variación típica</h4><p id="txtDesviacion">--</p><small>Indica cuánto suelen alejarse del promedio</small></div>
+                        <div class="metric-card" style="--accent: #8b5cf6;"><h4>Dispersión (varianza)</h4><p id="txtVarianza">--</p><small>Otra medida de las diferencias entre productos</small></div>
+                        <div class="metric-card" style="--accent: #059669;"><h4>Prob. de superar la meta</h4><p id="txtProbMeta">--</p><small>Posibilidad estimada según los valores del catálogo</small></div>
+                        <div class="metric-card" style="--accent: #ea580c;"><h4>Error del modelo (MSE)</h4><p id="txtMSE">--</p><small>Mide el error; un valor menor suele ser mejor</small></div>
+                        <div class="metric-card" style="--accent: #10b981;"><h4>Ajuste del modelo (R²)</h4><p id="txtR2">--</p><small>Más cerca de 1 significa mejor ajuste</small></div>
                     </div>
                     <div class="charts-grid">
-                        <div class="chart-card full"><h4>Indicadores Estadísticos Clave</h4><div class="chart-container" style="height: 250px;"><canvas id="chartBaras"></canvas></div></div>
+                        <div class="chart-card full">
+                            <h4>Comparación de valores del catálogo</h4>
+                            <p class="hint">Compara el valor promedio y central con la variación entre productos.</p>
+                            <div class="chart-container" style="height: 220px;"><canvas id="chartBaras"></canvas></div>
+                        </div>
                     </div>
                 </div>
 
+                <div class="bloque" style="margin-top:24px;">
+                    <h2 class="section-title">2. Valor por categoría y producto</h2>
+                    <p class="section-sub">Mira en qué categorías y productos se concentra el valor del stock.</p>
+                </div>
                 <div class="charts-grid">
-                    <div class="chart-card full"><h4>Evolución Mensual de Ventas (S/.)</h4><div class="chart-container" style="height: 300px;"><canvas id="chartMeses"></canvas></div></div>
-                    <div class="chart-card"><h4>Participación por Tienda</h4><div class="chart-container"><canvas id="chartTiendas"></canvas></div></div>
-                    <div class="chart-card"><h4>Ingresos por Producto (S/.)</h4><div class="chart-container"><canvas id="chartProductosResumen"></canvas></div></div>
+                    <div class="chart-card"><h4>Valor del stock por categoría</h4><p class="hint">Cada porción muestra cuánto aporta una categoría al valor total.</p><div class="chart-container"><canvas id="chartTiendas"></canvas></div></div>
+                    <div class="chart-card"><h4>Productos con mayor valor en stock</h4><p class="hint">Lista los 12 productos con mayor precio base × stock.</p><div class="chart-container" style="height:340px;"><canvas id="chartProductosResumen"></canvas></div></div>
                 </div>
 
                 <div class="bloque" style="margin-top: 15px;">
-                    <h2 class="section-title">Explicabilidad del Modelo</h2>
-                    <p class="section-sub">Evaluación de ajuste y peso de variables.</p>
+                    <h2 class="section-title">3. Revisión del modelo</h2>
+                    <p class="section-sub">Compara lo que estima el modelo con el valor calculado para cada producto.</p>
                     <p id="explicStatus" class="loading-text">Evaluando explicabilidad del modelo...</p>
                     <div class="charts-grid">
                         <div class="chart-card c4">
-                            <h4>Precisión Fuera de Muestra (R²)</h4>
+                            <h4>Qué tan bien se ajusta (R²)</h4>
                             <div class="ring-wrap">
                                 <div class="ring" id="ring"><b id="ringTxt">--</b></div>
-                                <p id="ringDetalle" class="hint" style="margin:0; flex:1; min-width:130px;">Validación en conjunto de prueba.</p>
+                                <p id="ringDetalle" class="hint" style="margin:0; flex:1; min-width:130px;">Más cerca de 1 indica que las estimaciones se parecen más a los valores calculados.</p>
                             </div>
                         </div>
                         <div class="chart-card c8">
-                            <h4>Dispersión: Pronóstico vs. Real</h4>
+                            <h4>Estimación frente al valor calculado</h4>
+                            <p class="hint">Cada punto es un producto. Si está cerca de la línea, el modelo estimó un valor parecido.</p>
                             <div class="chart-container" style="height: 260px;"><canvas id="chartDispersion"></canvas></div>
                         </div>
                         <div class="chart-card full">
-                            <h4>Importancia de Variables Predictoras</h4>
+                            <h4>Variables relacionadas con el valor</h4>
+                            <p class="hint">Compara la relación del precio, stock, costo, margen y categoría con el valor. Relación no significa causa.</p>
                             <div class="chart-container" style="height: 280px;"><canvas id="chartImportancia"></canvas></div>
                         </div>
                     </div>
@@ -1767,23 +1783,26 @@
 
                 <!-- ================= GRÁFICOS ESTADÍSTICOS DEL SERVIDOR ================= -->
                 <div class="bloque" style="margin-top: 26px;">
-                    <h2 class="section-title">Diagnóstico Estadístico Avanzado</h2>
-                    <p class="section-sub">Regresión lineal, correlaciones de Pearson y densidad normal.</p>
+                    <h2 class="section-title">4. Ejemplos de gráficos estadísticos</h2>
+                    <p class="section-sub">Son ilustraciones para aprender a leer estos gráficos; no se calculan con los datos actuales del catálogo.</p>
                     <div class="charts-grid">
                         <div class="chart-card">
-                            <h4>Recta de Regresión: Ventas vs. Cantidad</h4>
+                            <h4>Ejemplo: relación entre cantidad y valor</h4>
+                            <p class="hint">La línea muestra una tendencia posible; no representa resultados reales del catálogo.</p>
                             <div class="png-chart-frame">
                                 <img src="/api/graficos/regresion" alt="Recta de Regresión Lineal" loading="lazy">
                             </div>
                         </div>
                         <div class="chart-card">
-                            <h4>Matriz de Correlaciones (Pearson)</h4>
+                            <h4>Ejemplo: relación entre variables</h4>
+                            <p class="hint">Un mapa de colores ayuda a comparar variables; aquí es solo una ilustración.</p>
                             <div class="png-chart-frame">
                                 <img src="/api/graficos/correlacion" alt="Mapa de Calor de Correlaciones" loading="lazy">
                             </div>
                         </div>
                         <div class="chart-card full">
-                            <h4>Distribución Normal de Ventas</h4>
+                            <h4>Ejemplo: distribución de valores</h4>
+                            <p class="hint">La curva ilustra una distribución alrededor del promedio; no resume los datos actuales.</p>
                             <div class="png-chart-frame">
                                 <img src="/api/graficos/probabilidades" alt="Campana de Gauss" style="max-height: 420px; object-fit: contain;" loading="lazy">
                             </div>
@@ -4271,19 +4290,14 @@
             const cats = (d.categorias || d.tiendas || []).slice(0, 8);
             const nombresCat = cats.map(t => t.nombre);
 
-            dibujar('chartMeses', {
-                type: 'line',
-                data: { labels: d.meses || [], datasets: [{ label: 'Valorización por Categoría (S/.)', data: d.ventas_por_mes || [], borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.08)', fill: true, tension: 0.35, borderWidth: 3, pointRadius: 3 }] },
-                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
-            });
             dibujar('chartTiendas', {
                 type: 'doughnut',
-                data: { labels: nombresCat, datasets: [{ data: cats.map(t => t.valorizacion || t.ventas), backgroundColor: COLORES, borderWidth: 2, borderColor: '#ffffff' }] },
+                data: { labels: nombresCat, datasets: [{ label: 'Valor del stock (S/.)', data: cats.map(t => t.valorizacion || t.ventas), backgroundColor: COLORES, borderWidth: 2, borderColor: '#ffffff' }] },
                 options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
             });
             dibujar('chartProductosResumen', {
                 type: 'bar',
-                data: { labels: nombresProd, datasets: [{ label: 'Valorización (S/.)', data: top12.map(p => p.valorizacion || p.ventas), backgroundColor: '#0284c7', borderRadius: 6 }] },
+                data: { labels: nombresProd, datasets: [{ label: 'Valor estimado en stock (S/.)', data: top12.map(p => p.valorizacion || p.ventas), backgroundColor: '#0284c7', borderRadius: 6 }] },
                 options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
             });
             prediccionChartsListos = true;
@@ -4323,7 +4337,7 @@
                 explicacionLista = true;
 
                 animarAnillo(d.r2);
-                $('ringDetalle').textContent = 'R² = ' + d.r2 + ' evaluado sobre ' + Number(d.n_prueba || 0).toLocaleString('es-PE') + ' productos reales de Supabase (tabla PRODUCTOS).';
+                $('ringDetalle').textContent = 'R² = ' + d.r2 + ' calculado con ' + Number(d.n_prueba || 0).toLocaleString('es-PE') + ' productos activos. Resume el ajuste del modelo; no garantiza ventas futuras.';
 
                 const maximo = Math.max(1, ...(d.puntos || []).map(p => Math.max(p.x, p.y)));
                 dibujar('chartDispersion', {
@@ -4370,7 +4384,7 @@
                     $('txtRegistros').innerText = data.total_registros.toLocaleString('es-PE');
                     $('txtMedia').innerText = data.media_ventas;
                     $('txtMediana').innerText = data.mediana_ventas;
-                    $('txtDesviacion').innerText = data.desviacion_ventas;
+                    $('txtDesviacion').innerText = 'S/. ' + fmt(data.desviacion_ventas);
                     if ($('txtVarianza')) $('txtVarianza').innerText = data.varianza ? data.varianza.toLocaleString('es-PE') : '--';
                     if ($('txtProbMeta')) $('txtProbMeta').innerText = data.prob_venta_mayor_meta !== undefined ? (data.prob_venta_mayor_meta * 100).toFixed(1) + '%' : '--';
                     $('txtMSE').innerText = data.mse;
@@ -4381,11 +4395,11 @@
                     dibujar('chartBaras', {
                         type: 'bar',
                         data: {
-                            labels: ['Venta Promedio (Media)', 'Mediana Histórica', 'Desviación Estándar', 'Error Cuadrático (MSE)'],
+                            labels: ['Valor promedio', 'Valor mediano', 'Variación típica'],
                             datasets: [{
-                                label: 'Valores Estadísticos',
-                                data: [data.media_ventas, data.mediana_ventas, data.desviacion_ventas, data.mse],
-                                backgroundColor: ['#0284c7', '#2563eb', '#7c3aed', '#ea580c'],
+                                label: 'Valor estimado (S/.)',
+                                data: [data.media_ventas, data.mediana_ventas, data.desviacion_ventas],
+                                backgroundColor: ['#0284c7', '#2563eb', '#7c3aed'],
                                 borderRadius: 6
                             }]
                         },
