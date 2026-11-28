@@ -21,6 +21,8 @@ public final class RespuestaChat {
     private final List<Map<String, Object>> enlaces = new ArrayList<>();
     private final List<Map<String, Object>> acciones = new ArrayList<>();
     private final List<Map<String, Object>> productos = new ArrayList<>();
+    private final List<Map<String, Object>> auto = new ArrayList<>();
+    private String tema = "";
 
     private RespuestaChat(String texto) {
         this.texto = texto;
@@ -64,6 +66,21 @@ public final class RespuestaChat {
         return this;
     }
 
+    /** Acción que el navegador ejecuta sola al mostrar la respuesta (por ejemplo, cambiar de pestaña en el recorrido guiado). */
+    public RespuestaChat auto(String accion, String valor) {
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("accion", accion);
+        a.put("valor", valor == null ? "" : valor);
+        auto.add(a);
+        return this;
+    }
+
+    /** Tema de la respuesta ("vista:prediccion", "term:r2"…): el navegador lo devuelve en la siguiente pregunta para entender seguimientos. */
+    public RespuestaChat tema(String t) {
+        this.tema = t == null ? "" : t;
+        return this;
+    }
+
     public RespuestaChat producto(Map<String, Object> p) {
         productos.add(p);
         return this;
@@ -78,6 +95,8 @@ public final class RespuestaChat {
         m.put("enlaces", enlaces);
         m.put("acciones", acciones);
         m.put("productos", productos);
+        m.put("auto", auto);
+        m.put("tema", tema);
         return m;
     }
 }

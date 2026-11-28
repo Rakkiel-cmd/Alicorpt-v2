@@ -12,7 +12,7 @@
 
     const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const formato = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+    const formato = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[\s(])_([^_\n]+?)_(?=[\s).,;:]|$)/g, '$1<em>$2</em>').replace(/\n/g, '<br>');
     const limpiarParaVoz = (t) => String(t || '').replace(/\*\*/g, '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/\n+/g, '. ').replace(/•/g, '').replace(/\s+/g, ' ').trim();
     const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* almacenamiento bloqueado */ } };
     const leer = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -59,9 +59,11 @@
                     '<div class="ach-avatar">' + (o.icono ? ICONOS[o.icono] : esc(o.avatar || '💬')) + '</div>' +
                     '<div class="ach-tit"><strong>' + esc(o.titulo) + '</strong><small>' + esc(o.subtitulo || 'En línea') + '</small></div>' +
                     '<span class="ach-herr"></span>' +
+                    '<button type="button" class="ach-hbtn ach-volver" aria-label="Volver al asistente" title="Volver al asistente" hidden>←</button>' +
                     '<button type="button" class="ach-hbtn ach-cerrar" aria-label="Cerrar chat" title="Cerrar">✕</button>' +
                 '</header>' +
                 '<div class="ach-msgs" aria-live="polite"></div>' +
+                '<div class="ach-msgs ach-conv" aria-live="polite" hidden></div>' +
                 '<div class="ach-chips"></div>' +
                 '<form class="ach-form" autocomplete="off">' +
                     '<input type="text" maxlength="300" placeholder="' + esc(o.placeholder || 'Escribe tu mensaje…') + '" aria-label="Mensaje">' +
@@ -73,8 +75,11 @@
         const $ = (s) => raiz.querySelector(s);
         const lanzador = $('.ach-lanzador'), msgs = $('.ach-msgs'), chips = $('.ach-chips'), form = $('.ach-form');
         const input = form.querySelector('input'), enviar = form.querySelector('button'), herr = $('.ach-herr');
+        const msgsConv = $('.ach-conv'), btnVolver = $('.ach-volver'), tituloEl = $('.ach-tit strong'), subEl = $('.ach-tit small');
+        const placeholderOriginal = input.placeholder, tituloOriginal = o.titulo, subOriginal = o.subtitulo || 'En línea';
 
         let ocupado = false, autoLeer = leer('ach_autoleer') === '1', leyendoBtn = null;
+        let tema = '', modoConv = null, convTimer = null, convUltimoId = 0;
         let historial = [];
         try { historial = JSON.parse(sessionStorage.getItem(clave) || '[]'); } catch (e) { historial = []; }
 
@@ -163,6 +168,8 @@
             }
             if (r.origen === 'ia') m.appendChild(el('div', 'ach-ia', 'Respuesta generada con IA · puede no ser exacta'));
             msgs.appendChild(m); bajar();
+            // Acciones automáticas (p. ej. el recorrido guiado cambia de pestaña); no se repiten al restaurar el historial
+            if (leerAuto && r.auto && r.auto.length) setTimeout(() => r.auto.forEach((a) => ejecutar(a.accion, a.valor)), 350);
         }
 
         function pintarChips(lista) {
@@ -202,18 +209,20 @@
         async function enviarMensaje(texto) {
             texto = String(texto || '').trim();
             if (!texto || ocupado) return;
+            if (modoConv) return enviarConv(texto);
             ocupado = true; enviar.disabled = true; input.value = '';
             msgUsuario(texto); historial.push({ q: texto });
             const typing = el('div', 'ach-msg bot'); typing.appendChild(el('div', 'ach-burbuja ach-escribiendo', '<i></i><i></i><i></i>')); msgs.appendChild(typing); bajar();
             let r;
             try {
-                const res = await fetch(o.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o.cuerpo ? o.cuerpo(texto) : { mensaje: texto }) });
+                const res = await fetch(o.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o.cuerpo ? o.cuerpo(texto, { tema }) : { mensaje: texto }) });
                 r = await res.json();
                 if (!res.ok || r.success === false) throw new Error(r.message || 'error');
             } catch (e) {
                 r = { texto: 'No pude conectarme en este momento. Intenta de nuevo en unos segundos.', chips: [], enlaces: [], acciones: [], productos: [] };
             }
             typing.remove();
+            tema = r.tema || '';
             msgBot(r, true); historial.push({ r }); persistir();
             pintarChips(r.chips && r.chips.length ? r.chips : o.chips);
             ocupado = false; enviar.disabled = false; input.focus();
@@ -227,9 +236,10 @@
             raiz.classList.add('abierto'); guardar('ach_abierto_' + o.rol, '1');
             lanzador.querySelector('.ach-punto').classList.remove('on');
             if (!msgs.children.length) iniciar();
+            if (modoConv) iniciarSondeo();
             setTimeout(() => input.focus(), 50);
         }
-        function cerrar() { raiz.classList.remove('abierto'); guardar('ach_abierto_' + o.rol, '0'); detenerVoz(); }
+        function cerrar() { raiz.classList.remove('abierto'); guardar('ach_abierto_' + o.rol, '0'); detenerVoz(); detenerSondeo(); }
         function iniciar() {
             if (historial.length) {
                 historial.forEach((h) => { if (h.q) msgUsuario(h.q); else if (h.r) msgBot(h.r, false); });
@@ -241,6 +251,56 @@
             }
         }
 
+        // ---------------------------------------------------------------- Modo conversación con una persona (analista ↔ superadmin)
+        function hora(iso) {
+            try { return new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; }
+        }
+        function pintarConv(lista) {
+            let nuevos = 0;
+            (lista || []).forEach((m) => {
+                if (m.id <= convUltimoId) return;
+                convUltimoId = m.id; nuevos++;
+                const caja = el('div', 'ach-msg ' + (m.propio ? 'user' : 'bot'));
+                caja.appendChild(el('div', 'ach-burbuja', formato(m.texto)));
+                caja.appendChild(el('div', 'ach-ia', (m.propio ? '' : esc(m.autor) + ' · ') + esc(hora(m.creado_en))));
+                msgsConv.appendChild(caja);
+            });
+            if (nuevos) msgsConv.scrollTop = msgsConv.scrollHeight;
+            return nuevos;
+        }
+        async function sondear() {
+            if (!modoConv || !raiz.classList.contains('abierto')) return;
+            try { pintarConv(await modoConv.cargar(convUltimoId)); } catch (e) { /* red caída: se reintenta */ }
+        }
+        function iniciarSondeo() { detenerSondeo(); sondear(); convTimer = setInterval(sondear, modoConv.intervaloMs || 6000); }
+        function detenerSondeo() { if (convTimer) { clearInterval(convTimer); convTimer = null; } }
+        async function enviarConv(texto) {
+            ocupado = true; enviar.disabled = true; input.value = '';
+            let ok = false;
+            try { ok = await modoConv.enviar(texto); } catch (e) { ok = false; }
+            if (!ok) { const n = el('div', 'ach-ia', 'No se pudo enviar el mensaje. Intenta de nuevo.'); n.style.alignSelf = 'center'; msgsConv.appendChild(n); }
+            else await sondear();
+            ocupado = false; enviar.disabled = false; input.focus();
+        }
+        function conversar(cfg) {
+            modoConv = cfg; convUltimoId = 0; msgsConv.innerHTML = '';
+            raiz.classList.add('ach-en-conv');
+            msgs.hidden = true; chips.hidden = true; msgsConv.hidden = false; btnVolver.hidden = false;
+            tituloEl.textContent = cfg.titulo; subEl.textContent = cfg.subtitulo || '';
+            input.placeholder = cfg.placeholder || 'Escribe tu mensaje…';
+            if (cfg.intro) { const n = el('div', 'ach-ia', esc(cfg.intro)); n.style.alignSelf = 'center'; n.style.textAlign = 'center'; msgsConv.appendChild(n); }
+            if (!raiz.classList.contains('abierto')) abrir(); else { iniciarSondeo(); setTimeout(() => input.focus(), 50); }
+        }
+        function salirConversacion() {
+            const cfg = modoConv; modoConv = null; detenerSondeo();
+            raiz.classList.remove('ach-en-conv');
+            msgsConv.hidden = true; msgs.hidden = false; chips.hidden = false; btnVolver.hidden = true;
+            tituloEl.textContent = tituloOriginal; subEl.textContent = subOriginal; input.placeholder = placeholderOriginal;
+            if (cfg && cfg.alSalir) cfg.alSalir();
+            bajar();
+        }
+        btnVolver.addEventListener('click', salirConversacion);
+
         lanzador.addEventListener('click', abrir);
         $('.ach-cerrar').addEventListener('click', cerrar);
         form.addEventListener('submit', (ev) => { ev.preventDefault(); enviarMensaje(input.value); });
@@ -248,7 +308,7 @@
         window.addEventListener('beforeunload', detenerVoz);
         if (leer('ach_abierto_' + o.rol) === '1' && o.recordarAbierto) abrir();
 
-        return { abrir, cerrar, enviar: enviarMensaje, avisar: () => { if (!raiz.classList.contains('abierto')) lanzador.querySelector('.ach-punto').classList.add('on'); }, raiz, herr };
+        return { abrir, cerrar, enviar: enviarMensaje, conversar, salirConversacion, enConversacion: () => !!modoConv, estaAbierto: () => raiz.classList.contains('abierto'), avisar: (n) => { if (!raiz.classList.contains('abierto')) { const pt = lanzador.querySelector('.ach-punto'); pt.textContent = n > 0 ? String(n) : ''; pt.classList.add('on'); } }, raiz, herr };
     }
 
     window.AlicorpChat = { crear, esc, ICONOS };
