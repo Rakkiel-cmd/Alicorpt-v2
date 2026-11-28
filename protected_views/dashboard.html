@@ -3987,8 +3987,10 @@
             contar('hRegistros', d.total_stock || d.total_registros || 0, '');
             contar('hProductos', d.total_productos || (d.productos ? d.productos.length : 0), '');
             contar('hTiendas', d.total_categorias || (d.categorias ? d.categorias.length : 0), '');
-            $('marcasGrid').innerHTML = (d.productos || []).slice(0, 10).map(p =>
-                `<button class="tile" data-go="productos"><em>${renderImagenProducto(p, false)}</em>${esc(p.nombre)}</button>`).join('');
+            const productos = d.productos || [];
+            $('marcasGrid').innerHTML = productos.length
+                ? productos.map(p => `<button class="tile" data-go="productos"><em>${renderImagenProducto(p, false)}</em>${esc(p.nombre)}</button>`).join('')
+                : '<p class="hint">No hay productos activos registrados en la base de datos.</p>';
             inicioListo = true;
         }
 

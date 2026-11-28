@@ -74,7 +74,7 @@ public class DashboardAnaliticaController {
             if (filtroCat != null && !filtroCat.isBlank() && !"todos".equalsIgnoreCase(filtroCat.trim())) {
                 sqlProd.append(" AND LOWER(c.nombre_categoria) = LOWER(?)");
             }
-            sqlProd.append(" ORDER BY valorizacion DESC FETCH FIRST 48 ROWS ONLY");
+            sqlProd.append(" ORDER BY valorizacion DESC");
 
             List<String> stockNiveles = List.of("0-99", "100-499", "500-1499", "1500-2999", "3000+");
             List<Double> stockSkusPorNivel = new ArrayList<>(List.of(0.0, 0.0, 0.0, 0.0, 0.0));
