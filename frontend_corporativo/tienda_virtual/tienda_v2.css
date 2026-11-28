@@ -394,3 +394,53 @@ svg { flex-shrink: 0; }
 
 /* La insignia IA va abajo a la izquierda de la foto para no taparse con el corazon de favoritos */
 .producto .foto .badge-ia{top:auto;right:auto;bottom:8px;left:8px;z-index:2}
+
+/* ---------- Cuenta de cliente y metodos de pago ---------- */
+.btn-cuenta.con-sesion { background: var(--marca); color: #fff; border-color: var(--marca); }
+.btn-cuenta.con-sesion:hover { background: #162c6b; }
+.btn-cuenta span { max-width: 9ch; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) { .btn-cuenta span { display: none; } }
+
+.caja-cuenta h3.cuenta-sub { font-size: .95rem; margin: 18px 0 4px; color: var(--tinta); }
+.cuenta-pestanas { display: flex; gap: 4px; background: #eef1f6; border-radius: 12px; padding: 4px; margin: 12px 0 6px; }
+.cuenta-pestanas button { flex: 1; border: none; background: transparent; border-radius: 9px; padding: 9px 6px; font-family: inherit; font-weight: 700; font-size: .85rem; color: var(--tenue); cursor: pointer; }
+.cuenta-pestanas button.act { background: #fff; color: var(--marca); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.cuenta-cifras { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 4px; }
+.cuenta-cifras > div { background: #f5f7fc; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; }
+.cuenta-cifras b { font-size: 1.25rem; color: var(--marca); }
+.cuenta-cifras span { font-size: .8rem; color: var(--tenue); }
+.gustos-fila { margin: 8px 0; }
+.gustos-fila small { display: block; color: var(--tenue); font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; }
+.chip-gusto { display: inline-block; background: #e8eefc; color: var(--marca); border-radius: 999px; padding: 4px 11px; font-size: .82rem; font-weight: 600; margin: 0 6px 6px 0; }
+.modal .ayuda { display: block; color: var(--tenue); font-size: .78rem; margin-top: 4px; }
+.modal .ok-cuenta { display: none; background: #f1f8f3; color: #166534; border-radius: 10px; padding: 10px 12px; font-size: .88rem; margin-top: 12px; }
+.modal .ok-cuenta.visible { display: block; }
+.modal .caja-cuenta > .btn-secundario { width: 100%; margin-top: 12px; }
+.modal .caja-cuenta .fila-botones .btn-secundario { flex: 1; }
+
+.pedidos-cuenta { display: grid; gap: 10px; margin-top: 12px; max-height: 52vh; overflow-y: auto; }
+.pedido-cuenta { border: 1px solid var(--linea); border-radius: 12px; padding: 12px 14px; }
+.pedido-cuenta header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pedido-cuenta .etq-estado { background: #e8eefc; color: var(--marca); border-radius: 999px; padding: 2px 10px; font-size: .75rem; font-weight: 700; }
+.pedido-cuenta > small { display: block; color: var(--tenue); margin: 4px 0 6px; font-size: .78rem; }
+.pedido-cuenta ul { list-style: none; margin: 0; padding: 0; font-size: .86rem; }
+.pedido-cuenta li { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid #f1f5f9; }
+.pedido-cuenta .pedido-total { display: flex; justify-content: space-between; margin-top: 8px; font-weight: 800; }
+
+.sesion-nota { font-size: .84rem; color: var(--tenue); margin: 4px 0 10px; }
+.enlace-boton { background: none; border: none; padding: 0; font: inherit; font-weight: 700; color: var(--marca); text-decoration: underline; cursor: pointer; }
+.pago-opciones { border: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.pago-opciones legend { font-size: .82rem; font-weight: 700; margin-bottom: 6px; padding: 0; }
+.modal .pago-opcion { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--linea); border-radius: 12px; padding: 10px 12px; margin: 0; cursor: pointer; font-weight: 400; }
+.modal .pago-opcion:has(input:checked) { border-color: var(--marca); background: #f5f7fc; }
+.modal .pago-opcion input { width: auto; margin-top: 3px; }
+.pago-opcion span { display: flex; flex-direction: column; }
+.pago-opcion b { font-size: .92rem; }
+.pago-opcion small { color: var(--tenue); font-size: .8rem; }
+.pago-instr { background: #fffbeb; border: 1px solid #fde68a; color: #854d0e; border-radius: 10px; padding: 9px 12px; font-size: .84rem; margin: 10px 0 0; }
+.pago-instr:empty { display: none; }
+.aviso-correo.pago-verif { background: #fffbeb; color: #854d0e; }
+.invitacion-cuenta { border: 1px dashed var(--marca); border-radius: 12px; padding: 12px 14px; margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.invitacion-cuenta span { font-size: .84rem; color: var(--tenue); }
+.invitacion-cuenta .btn-secundario { width: 100%; margin-top: 4px; }
+.para-ti .seccion-cab h2 { text-wrap: balance; }

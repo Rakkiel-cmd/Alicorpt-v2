@@ -4,6 +4,8 @@
  *  - Guarda en este navegador (localStorage) lo que la persona ve, marca como favorito, agrega al carrito y compra:
  *    categorias, marcas y productos, con un peso que va bajando con el tiempo. Nada sale del navegador salvo un
  *    resumen corto (el "perfil") que se manda al buscar para que el servidor ordene los resultados.
+ *  - Si la persona tiene cuenta (cuenta_cliente.js), ese mismo resumen se guarda tambien en su cuenta y se vuelve a
+ *    cargar al iniciar sesion en otro navegador; asi "Para ti" sigue aprendiendo de lo que ve y compra.
  *  - Mide cada busqueda terminada en un clic (tiempo, teclas escritas y posicion del producto elegido) y la manda
  *    a /api/tienda/metricas para comparar el orden alfabetico (antes) con el ranking por IA (despues).
  *
@@ -56,6 +58,42 @@
         if (p.sku) h.s[p.sku] = (h.s[p.sku] || 0) + w;
         recortar(h.c); recortar(h.m); recortar(h.s);
         lsEscribir(CLAVE, h);
+        avisar();
+    }
+
+    // Quien quiera enterarse de que el historial cambio (Para ti, la cuenta) se anota aqui.
+    var oyentes = [];
+    function alCambiar(fn) { if (typeof fn === "function") oyentes.push(fn); }
+    function avisar() {
+        oyentes.forEach(function (fn) { try { fn(); } catch (e) { /* un oyente nunca debe romper el historial */ } });
+    }
+
+    /** Convierte el texto del perfil (tipo:clave:peso separados por "|") en {c, m, s}. Ignora lo que no entienda. */
+    function leerTexto(texto) {
+        var r = { c: {}, m: {}, s: {} };
+        String(texto || "").split("|").forEach(function (parte) {
+            var x = parte.split(":");
+            if (x.length !== 3 || !r[x[0]]) return;
+            var peso = parseFloat(x[2]);
+            if (!(peso > 0) || peso > 1000) return;
+            var clave;
+            try { clave = decodeURIComponent(x[1]); } catch (e) { return; }
+            if (clave) r[x[0]][clave] = peso;
+        });
+        return r;
+    }
+
+    /** Mezcla un perfil guardado en la cuenta con el de este navegador: por cada clave queda el peso mayor. */
+    function fusionar(texto) {
+        var nuevo = leerTexto(texto), h = cargar(), cambio = false;
+        ["c", "m", "s"].forEach(function (k) {
+            Object.keys(nuevo[k]).forEach(function (clave) {
+                if (!(h[k][clave] >= nuevo[k][clave])) { h[k][clave] = nuevo[k][clave]; cambio = true; }
+            });
+            recortar(h[k]);
+        });
+        if (cambio) { lsEscribir(CLAVE, h); avisar(); }
+        return cambio;
     }
 
     function mejores(mapa, n) {
@@ -73,7 +111,7 @@
 
     function tieneHistorial() { return perfilTexto() !== ""; }
 
-    function borrarHistorial() { lsEscribir(CLAVE, {}); }
+    function borrarHistorial() { lsEscribir(CLAVE, {}); avisar(); }
 
     // ------------------------------------------------------------------ modo de orden
     function modo() {
@@ -146,6 +184,8 @@
 
     window.AlicorpHistorial = {
         registrar: registrar,
+        alCambiar: alCambiar,
+        fusionar: fusionar,
         perfilTexto: perfilTexto,
         tieneHistorial: tieneHistorial,
         borrarHistorial: borrarHistorial,

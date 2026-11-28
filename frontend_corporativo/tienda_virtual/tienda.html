@@ -32,6 +32,7 @@
             </nav>
             <div class="nav-derecha">
                 <!-- El carrito va FUERA de .nav-actions porque /compartido/script.js vacía ese bloque para los clientes -->
+                <button type="button" class="btn-pedido btn-cuenta" id="btnCuenta" aria-label="Ingresar o crear una cuenta"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg> <span>Ingresar</span></button>
                 <button type="button" class="btn-pedido" id="btnPedido" aria-label="Consultar el estado de mi compra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8v8a2 2 0 0 1-1 1.7l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.7l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8z"/><path d="M3.3 7 12 12l8.7-5M12 22V12"/></svg> <span>Mi pedido</span></button>
                 <button type="button" class="btn-carrito" id="btnCarrito" aria-label="Abrir carrito">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.6 11.2a2 2 0 0 0 2 1.5h7.6a2 2 0 0 0 2-1.5L21 7H6"/></svg> <span>Carrito</span> <span class="contador" id="contadorCarrito">0</span>
@@ -119,7 +120,7 @@
             </div>
             <div class="destacados para-ti" id="seccionParaTi" hidden>
                 <div class="seccion-cab">
-                    <h2>Para ti <small>según lo que has visto y comprado</small></h2>
+                    <h2 id="tituloParaTi">Para ti <small>según lo que has visto y comprado</small></h2>
                     <span class="flechas"><button type="button" id="prtPrev" aria-label="Anterior">‹</button><button type="button" id="prtNext" aria-label="Siguiente">›</button></span>
                 </div>
                 <div class="carril" id="carrilParaTi"></div>
@@ -181,6 +182,7 @@
     <script src="/compartido/script.js"></script>
     <script src="/tienda_virtual/tienda_imagenes.js"></script>
     <script src="/tienda_virtual/historial_busqueda.js"></script>
+    <script src="/tienda_virtual/cuenta_cliente.js"></script>
     <script src="/tienda_virtual/tienda.js"></script>
     <script src="/portal_institucional/institucional.js"></script>
     <script src="/chatbot/chatbot_base.js"></script>

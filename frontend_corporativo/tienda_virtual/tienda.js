@@ -60,6 +60,12 @@
         ponerModo() {}, parametros() { return ""; }, tecla() {}, terminar() { return false; },
     };
 
+    // Cuenta de cliente (/tienda_virtual/cuenta_cliente.js). Si no carga, la tienda sigue funcionando como invitado.
+    const C = window.AlicorpCuenta || {
+        abrir() {}, headers(extra) { return Object.assign({}, extra || {}); }, cliente() { return null; }, haySesion() { return false; },
+        alCambiar() {}, refrescar() { return Promise.resolve(null); }, etiquetaMetodo(c) { return c || ""; }, etiquetaPago() { return ""; },
+    };
+
     async function pedir(url, opciones) {
         const r = await fetch(url, opciones);
         const datos = await r.json().catch(() => ({}));
@@ -135,6 +141,30 @@
     let hayDestacados = false;
     let paraTiMapa = {};
     let hayParaTi = false;
+    let paraTiFirma = "";
+
+    function tituloParaTi() {
+        const c = C.cliente();
+        const nombre = c ? String(c.nombre || "").trim().split(/\s+/)[0] : "";
+        $("tituloParaTi").innerHTML = (nombre ? "Para ti, " + esc(nombre) : "Para ti") + " <small>según lo que has visto y comprado</small>";
+    }
+
+    // "Para ti" se actualiza solo: cada vez que cambia lo que la persona ve, guarda o compra (con una pequena espera).
+    let paraTiTimer = null;
+    function programarParaTi() {
+        clearTimeout(paraTiTimer);
+        paraTiTimer = setTimeout(cargarParaTi, 2000);
+    }
+
+    // Senales de interes en un producto: pasar el mouse mas de 1,5 s o tocar la foto o el nombre. Una vez por producto.
+    const vistos = new Set();
+    function verProducto(sku) {
+        if (!sku || vistos.has(sku)) return;
+        const p = enPantalla[sku] || destacadosMapa[sku] || paraTiMapa[sku];
+        if (!p) return;
+        vistos.add(sku);
+        H.registrar("ver", p);
+    }
 
     function mostrarDestacados(ver) {
         $("seccionDestacados").hidden = !(ver && hayDestacados);
@@ -143,14 +173,19 @@
 
     // Productos que se parecen a lo que la persona ya vio, marco como favorito o compro (el servidor los ordena)
     async function cargarParaTi() {
+        tituloParaTi();
         const perfil = H.perfilTexto();
-        if (!perfil) { hayParaTi = false; $("seccionParaTi").hidden = true; return; }
+        if (!perfil) { hayParaTi = false; paraTiFirma = ""; $("seccionParaTi").hidden = true; return; }
         let d;
         try { d = await pedir("/api/tienda/recomendados?limite=10&perfil=" + encodeURIComponent(perfil)); } catch (e) { return; }
         if (!d || !d.ok || !d.items || !d.items.length) { hayParaTi = false; $("seccionParaTi").hidden = true; return; }
+        const firma = d.items.map((p) => p.sku).join(",");
         paraTiMapa = {};
         d.items.forEach((p) => { paraTiMapa[p.sku] = p; });
-        $("carrilParaTi").innerHTML = d.items.map(tarjeta).join("");
+        if (firma !== paraTiFirma) {      // solo se repinta si la lista cambio, para no mover lo que la persona esta mirando
+            $("carrilParaTi").innerHTML = d.items.map(tarjeta).join("");
+            paraTiFirma = firma;
+        }
         hayParaTi = true;
         $("seccionParaTi").hidden = !(!estado.categoria && !estado.marca && !estado.consulta && !estado.orden && estado.pagina === 1);
     }
@@ -246,6 +281,7 @@
             if (!b) return;
             $("cajaBuscar").value = ""; $("btnLimpiar").classList.remove("visible");
             estado.categoria = b.dataset.cat; estado.marca = ""; estado.pagina = 1;
+            if (estado.categoria) H.registrar("ver", { categoria: estado.categoria });
             marcarCategoria(); cargarProductos();
             $("tiendaCuerpo").scrollIntoView({ behavior: "smooth", block: "start" });
         };
@@ -558,12 +594,53 @@
     }
 
     // ---------------------------------------------------------------- finalizar compra
+    // Metodos de pago que ofrece el servidor (GET /api/tienda/pagos). Se piden una vez; si falla, se compra como siempre.
+    let metodosPago = null;
+    let reabrirCompraAlEntrar = false;
+    async function cargarMetodosPago() {
+        if (metodosPago) return metodosPago;
+        let d;
+        try { d = await pedir("/api/tienda/pagos"); } catch (e) { return []; }
+        if (d && d.ok && Array.isArray(d.metodos) && d.metodos.length) metodosPago = d.metodos;
+        return metodosPago || [];
+    }
+
+    function pintarBloquePago(metodos) {
+        const cont = $("bloquePago");
+        if (!cont || !metodos.length) return;
+        cont.innerHTML = `<fieldset class="pago-opciones"><legend>Método de pago</legend>` +
+            metodos.map((m, i) => `
+            <label class="pago-opcion" for="pm_${esc(m.codigo)}">
+                <input type="radio" name="metodoPago" id="pm_${esc(m.codigo)}" value="${esc(m.codigo)}" ${i === 0 ? "checked" : ""}>
+                <span><b>${esc(m.nombre)}</b><small>${esc(m.descripcion)}</small></span>
+            </label>`).join("") +
+            `</fieldset>
+            <div class="pago-detalle" id="pagoDetalle"></div>`;
+        const actualizar = () => {
+            const cod = (document.querySelector('input[name="metodoPago"]:checked') || {}).value;
+            const m = metodos.find((x) => x.codigo === cod);
+            const det = $("pagoDetalle");
+            if (!m) { det.innerHTML = ""; return; }
+            det.innerHTML = m.pide_referencia
+                ? `<p class="pago-instr">${esc(m.instrucciones)}</p>
+                   <label for="cReferencia">N.º de operación</label>
+                   <input id="cReferencia" required minlength="6" maxlength="20" pattern="[A-Za-z0-9\\-]{6,20}" autocomplete="off" placeholder="Ej: 00123456" aria-describedby="ayudaOp">
+                   <small class="ayuda" id="ayudaOp">De 6 a 20 letras, números o guiones. Es la constancia que te da la app o el banco al pagar.</small>`
+                : `<p class="pago-instr">${esc(m.instrucciones || "")}</p>`;
+        };
+        cont.querySelectorAll('input[name="metodoPago"]').forEach((r) => r.addEventListener("change", actualizar));
+        actualizar();
+    }
+
     function abrirModalCompra() {
         const t = totales();
         if (!t.lineas) return;
+        const cta = C.cliente() || {};
+        reabrirCompraAlEntrar = false;
         $("cajaCompra").innerHTML = `
             <div class="pasos-compra"><span class="ok">1. Carrito</span><span class="act">2. Tus datos</span><span>3. Confirmación</span></div>
             <h2>Finalizar compra</h2>
+            ${cta.nombre ? `<p class="sesion-nota">Comprando como <b>${esc(cta.nombre)}</b>. Este pedido quedará en <i>Mi cuenta</i>.</p>` : `<p class="sesion-nota">¿Ya tienes cuenta? <button type="button" class="enlace-boton" id="cIngresar">Ingresa</button> para usar tus datos y ver el pedido en tu panel.</p>`}
             <p class="sub">${t.lineas} producto(s) · ${t.unidades.toLocaleString("es-PE")} unidades · <b>${dinero(t.total)}</b></p>
             <details class="resumen-compra">
                 <summary>Ver resumen de mi pedido</summary>
@@ -571,13 +648,14 @@
             </details>
             <form id="formCompra" autocomplete="on">
                 <label for="cNombre">Nombre completo</label>
-                <input id="cNombre" required minlength="2" maxlength="120" placeholder="Ej: María Pérez">
+                <input id="cNombre" required minlength="2" maxlength="120" placeholder="Ej: María Pérez" value="${esc(cta.nombre || "")}">
                 <label for="cCorreo">Correo electrónico</label>
-                <input id="cCorreo" type="email" required maxlength="120" placeholder="tucorreo@ejemplo.com">
+                <input id="cCorreo" type="email" required maxlength="120" placeholder="tucorreo@ejemplo.com" value="${esc(cta.correo || "")}">
                 <label for="cTelefono">Teléfono (opcional)</label>
-                <input id="cTelefono" maxlength="40" placeholder="999 999 999">
+                <input id="cTelefono" maxlength="40" placeholder="999 999 999" value="${esc(cta.telefono || "")}">
                 <label for="cDireccion">Dirección de entrega</label>
-                <textarea id="cDireccion" rows="2" maxlength="300" placeholder="Calle, número, distrito"></textarea>
+                <textarea id="cDireccion" rows="2" maxlength="300" placeholder="Calle, número, distrito">${esc(cta.direccion || "")}</textarea>
+                <div id="bloquePago"></div>
                 <div class="error" id="errCompra"></div>
                 <div class="fila-botones">
                     <button type="button" class="btn-secundario" id="cCancelar">Volver</button>
@@ -588,6 +666,13 @@
         $("cNombre").focus();
         $("cCancelar").onclick = () => $("modalCompra").classList.remove("visible");
         $("formCompra").onsubmit = enviarCompra;
+        const ing = $("cIngresar");
+        if (ing) ing.onclick = () => {
+            $("modalCompra").classList.remove("visible");
+            reabrirCompraAlEntrar = true;     // al iniciar sesion se vuelve a abrir la compra con los datos de la cuenta
+            C.abrir("entrar");
+        };
+        cargarMetodosPago().then(pintarBloquePago);
     }
 
     async function enviarCompra(ev) {
@@ -600,9 +685,15 @@
             nombre: $("cNombre").value, correo: $("cCorreo").value, telefono: $("cTelefono").value, direccion: $("cDireccion").value,
             items: Object.values(carrito).map((l) => ({ sku: l.sku, cantidad: l.cantidad })),
         };
+        const radio = document.querySelector('input[name="metodoPago"]:checked');
+        if (radio) {
+            cuerpo.metodo_pago = radio.value;
+            const ref = $("cReferencia");
+            if (ref) cuerpo.referencia_pago = ref.value.trim();
+        }
         let d;
         try {
-            d = await pedir("/api/tienda/comprar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+            d = await pedir("/api/tienda/comprar", { method: "POST", headers: C.headers({ "Content-Type": "application/json" }), body: JSON.stringify(cuerpo) });
         } catch (e) { d = { ok: false, error: "No se pudo conectar con el servidor. Intenta otra vez." }; }
         if (!d.ok) {
             err.textContent = d.error || "No se pudo completar la compra.";
@@ -621,14 +712,28 @@
                 <dl class="num">
                     <div><dt>N.º de compra</dt><dd>${esc(d.compra_id)}</dd></div>
                     <div><dt>Total</dt><dd>${dinero(d.total)}</dd></div>
+                    ${d.metodo_pago ? `<div><dt>Método de pago</dt><dd>${esc(d.metodo_pago_nombre || C.etiquetaMetodo(d.metodo_pago))}</dd></div>` : ""}
                 </dl>
+                ${d.metodo_pago && d.metodo_pago !== "contra_entrega" ? `<p class="aviso-correo pago-verif"><span>Verificaremos tu pago con el N.º de operación <b>${esc(cuerpo.referencia_pago || "")}</b> antes de preparar el pedido.</span></p>` : (d.metodo_pago ? `<p class="aviso-correo pago-verif"><span>Pagarás al recibir tu pedido.</span></p>` : "")}
                 ${d.correo_enviado ? `<p class="aviso-correo">${ICON.mail}<span>Enviamos el seguimiento de tu pedido a <b>${esc(cuerpo.correo)}</b>. Si no lo ves, revisa la carpeta de spam.</span></p>` : `<p class="aviso-correo">${ICON.mail}<span>Tu compra quedó registrada, pero no pudimos enviar el correo ahora. Guarda tu número de compra para consultar el estado.</span></p>`}
                 <p class="sub">Guarda tu número de compra: con él y tu correo puedes ver el estado en <b>Mi pedido</b>.</p>
+                ${C.haySesion()
+                    ? `<button type="button" class="btn-secundario" id="cMiCuenta" style="width:100%;margin-bottom:8px;">Ver en Mi cuenta</button>`
+                    : `<div class="invitacion-cuenta"><b>¿Quieres ver tus pedidos aquí?</b><span>Crea tu cuenta con tus datos: tus próximas compras quedarán en tu panel y «Para ti» te recomendará mejor.</span><button type="button" class="btn-secundario" id="cCrearCuenta">Crear mi cuenta</button></div>`}
                 <button type="button" class="btn-secundario" id="cVerPedido" style="width:100%;margin-bottom:8px;">Ver estado de mi pedido</button>
                 <button type="button" class="btn-grande" id="cSeguir">Seguir comprando</button>
             </div>`;
         recordarPedido(d.compra_id, cuerpo.correo);
         $("cVerPedido").onclick = () => abrirModalPedido(d.compra_id, cuerpo.correo);
+        if (C.haySesion()) {
+            C.refrescar();
+            $("cMiCuenta").onclick = () => { $("modalCompra").classList.remove("visible"); C.abrir("entrar"); };
+        } else {
+            $("cCrearCuenta").onclick = () => {
+                $("modalCompra").classList.remove("visible");
+                C.abrir("registro", { nombre: cuerpo.nombre, correo: cuerpo.correo, telefono: cuerpo.telefono, direccion: cuerpo.direccion });
+            };
+        }
         $("cSeguir").onclick = () => { $("modalCompra").classList.remove("visible"); cargarProductos(); };
     }
 
@@ -771,10 +876,12 @@
             if (!b) return;
             $("cajaBuscar").value = ""; $("btnLimpiar").classList.remove("visible");
             estado.categoria = b.dataset.cat; estado.marca = ""; estado.pagina = 1;
+            if (estado.categoria) H.registrar("ver", { categoria: estado.categoria });
             marcarCategoria(); cargarProductos();
         };
         $("selMarca").onchange = () => {
             estado.marca = $("selMarca").value; estado.pagina = 1;
+            if (estado.marca) H.registrar("ver", { marca: estado.marca });
             if (estado.consulta) aplicarFiltrosBusqueda(); else cargarProductos();
         };
         $("selOrden").onchange = () => {
@@ -792,7 +899,11 @@
         // Tarjetas de producto (la rejilla y el carril de destacados usan el mismo manejador)
         const clicTarjeta = (e) => {
             const boton = e.target.closest("button[data-accion]");
-            if (!boton) return;
+            if (!boton) {
+                const t = e.target.closest(".producto");
+                if (t && e.target.closest(".foto, .nombre")) verProducto(t.dataset.sku);
+                return;
+            }
             const tarj = boton.closest(".producto");
             const accion = boton.dataset.accion;
             const p = enPantalla[tarj.dataset.sku] || destacadosMapa[tarj.dataset.sku] || paraTiMapa[tarj.dataset.sku];
@@ -809,6 +920,19 @@
             else if (accion === "fijar") campo.value = boton.dataset.n;
             else if (accion === "agregar") { volar(tarj.querySelector(".foto")); agregarAlCarrito(p, valor); campo.value = 1; medirClic(tarj, p, "agregar"); }
         };
+        // Pasar el mouse sobre un producto mas de 1,5 segundos cuenta como interes (en celular se usa el toque)
+        let esperaVer = null;
+        const alEntrar = (e) => {
+            const t = e.target.closest ? e.target.closest(".producto") : null;
+            if (!t) return;
+            clearTimeout(esperaVer);
+            esperaVer = setTimeout(() => verProducto(t.dataset.sku), 1500);
+        };
+        const alSalir = () => clearTimeout(esperaVer);
+        [$("rejilla"), $("carrilDestacados"), $("carrilParaTi")].forEach((zona) => {
+            zona.addEventListener("mouseover", alEntrar);
+            zona.addEventListener("mouseleave", alSalir);
+        });
         $("rejilla").onclick = clicTarjeta;
         $("carrilDestacados").onclick = clicTarjeta;
         $("carrilParaTi").onclick = clicTarjeta;
@@ -844,6 +968,16 @@
         try { await cargarCategorias(); } catch (e) { /* si falla, se muestra el error al cargar productos */ }
         cargarDestacados();
         cargarParaTi();
+        if (typeof H.alCambiar === "function") H.alCambiar(programarParaTi);
+        C.alCambiar((c) => {
+            tituloParaTi();
+            paraTiFirma = ""; programarParaTi();
+            if (c && reabrirCompraAlEntrar) {
+                reabrirCompraAlEntrar = false;
+                C.cerrar();
+                if (Object.keys(carrito).length) abrirModalCompra();
+            }
+        });
         // Si llegan desde la portada con ?q=aceite, se busca directamente
         const parametros = new URLSearchParams(location.search);
         const q = parametros.get("q");

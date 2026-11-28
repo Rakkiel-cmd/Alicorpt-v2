@@ -6,6 +6,8 @@ import pe.com.alicorp.bi.application.search.MetricasBusqueda;
 import pe.com.alicorp.bi.application.search.RankingBusqueda;
 import pe.com.alicorp.bi.application.search.TrieAutocompletado;
 import pe.com.alicorp.bi.config.DatabaseConfig;
+import pe.com.alicorp.bi.modulos.tienda_clientes.ClientesTiendaController;
+import pe.com.alicorp.bi.modulos.tienda_clientes.PagosTienda;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -230,6 +232,18 @@ public class TiendaBuscadorController {
                 return;
             }
 
+            // Metodo de pago (demostracion). Si no llega, se toma contra entrega para no romper compras antiguas.
+            boolean guardarPago = ClientesTiendaController.pagosDisponibles();
+            PagosTienda.Metodo metodoPago = PagosTienda.buscar(String.valueOf(body.getOrDefault("metodo_pago", "contra_entrega")));
+            String referenciaPago = String.valueOf(body.getOrDefault("referencia_pago", "")).trim();
+            String errorPago = PagosTienda.validar(metodoPago, referenciaPago);
+            if (errorPago != null) {
+                ctx.status(400).json(Map.of("ok", false, "error", errorPago));
+                return;
+            }
+            // Si la persona tiene sesion de cliente, la compra queda en su panel
+            ClientesTiendaController.Cliente clienteCuenta = ClientesTiendaController.clienteOpcional(ctx);
+
             try (Connection conn = DatabaseConfig.getDataSource().getConnection()) {
                 conn.setAutoCommit(false);
                 try {
@@ -296,6 +310,9 @@ public class TiendaBuscadorController {
                             psS.executeUpdate();
                         }
                     }
+                    if (guardarPago) {
+                        PagosTienda.registrar(conn, compraId, metodoPago, referenciaPago, total, clienteCuenta == null ? null : clienteCuenta.id);
+                    }
                     conn.commit();
                     catalogoCache = null;
                     // Correo de seguimiento: va en segundo plano y nunca rompe la compra
@@ -312,7 +329,9 @@ public class TiendaBuscadorController {
                             "compra_id", compraId,
                             "total", total,
                             "guardado_en", "base_3fn_local",
-                            "correo_enviado", correoEnviado
+                            "correo_enviado", correoEnviado,
+                            "metodo_pago", metodoPago.codigo,
+                            "metodo_pago_nombre", metodoPago.nombre
                     ));
                 } catch (Exception e) {
                     conn.rollback();
@@ -391,6 +410,13 @@ public class TiendaBuscadorController {
                     c.put("fecha_compra", c.get("fecha"));
                     c.put("items", new ArrayList<Map<String, Object>>());
                     compras.add(c);
+                }
+                // Metodo y estado de pago de cada compra (vacio en las compras anteriores a esta mejora)
+                Map<Integer, String[]> pagos = PagosTienda.pagosPorCompra(conn);
+                for (Map<String, Object> cp : compras) {
+                    String[] pg = pagos.get((Integer) cp.get("id"));
+                    cp.put("metodo_pago", pg == null ? "" : pg[0]);
+                    cp.put("estado_pago", pg == null ? "" : pg[1]);
                 }
                 // Detalle (productos, cantidades y subtotales) de todas las compras en una sola consulta
                 Map<Integer, Map<String, Object>> porId = new HashMap<>();
